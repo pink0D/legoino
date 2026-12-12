@@ -9,110 +9,8 @@
 #if defined(ESP32)
 
 #include "Lpf2Hub.h"
-
-/** 
- * Callback if a scan has ended with the results of found devices 
- * only needed to enforce the non blocking scan start
- */
-void scanEndedCallback(NimBLEScanResults results)
-{
-    log_d("Number of devices: %d", results.getCount());
-    for (int i = 0; i < results.getCount(); i++)
-    {
-        log_d("device[%d]: %s", i, results.getDevice(i).toString().c_str());
-    }
-}
-
-/**
- * Derived class which could be added as an instance to the BLEClient for callback handling
- * The current hub is given as a parameter in the constructor to be able to set the 
- * status flags on a disconnect event accordingly
- */
-class Lpf2HubClientCallback : public BLEClientCallbacks
-{
-
-    Lpf2Hub *_lpf2Hub;
-
-public:
-    Lpf2HubClientCallback(Lpf2Hub *lpf2Hub) : BLEClientCallbacks()
-    {
-        _lpf2Hub = lpf2Hub;
-    }
-
-    void onConnect(BLEClient *bleClient)
-    {
-    }
-
-    void onDisconnect(BLEClient *bleClient)
-    {
-        _lpf2Hub->_isConnecting = false;
-        _lpf2Hub->_isConnected = false;
-        log_d("disconnected client");
-    }
-};
-
-/**
- * Scan for BLE servers and find the first one that advertises the service we are looking for.
- */
-class Lpf2HubAdvertisedDeviceCallbacks : public NimBLEAdvertisedDeviceCallbacks
-{
-    Lpf2Hub *_lpf2Hub;
-
-public:
-    Lpf2HubAdvertisedDeviceCallbacks(Lpf2Hub *lpf2Hub) : NimBLEAdvertisedDeviceCallbacks()
-    {
-        _lpf2Hub = lpf2Hub;
-    }
-
-    void onResult(NimBLEAdvertisedDevice *advertisedDevice)
-    {
-        //Found a device, check if the service is contained and optional if address fits requested address
-        log_d("advertised device: %s", advertisedDevice->toString().c_str());
-
-        if (advertisedDevice->haveServiceUUID() && advertisedDevice->getServiceUUID().equals(_lpf2Hub->_bleUuid) && (_lpf2Hub->_requestedDeviceAddress == nullptr || (_lpf2Hub->_requestedDeviceAddress && advertisedDevice->getAddress().equals(*_lpf2Hub->_requestedDeviceAddress))))
-        {
-            advertisedDevice->getScan()->stop();
-            _lpf2Hub->_pServerAddress = new BLEAddress(advertisedDevice->getAddress());
-            _lpf2Hub->_hubName = advertisedDevice->getName();
-
-            if (advertisedDevice->haveManufacturerData())
-            {
-                uint8_t *manufacturerData = (uint8_t *)advertisedDevice->getManufacturerData().data();
-                uint8_t manufacturerDataLength = advertisedDevice->getManufacturerData().length();
-                if (manufacturerDataLength >= 3)
-                {
-                    log_d("manufacturer data hub type: %x", manufacturerData[3]);
-                    //check device type ID
-                    switch (manufacturerData[3])
-                    {
-                    case DUPLO_TRAIN_HUB_ID:
-                        _lpf2Hub->_hubType = HubType::DUPLO_TRAIN_HUB;
-                        break;
-                    case BOOST_MOVE_HUB_ID:
-                        _lpf2Hub->_hubType = HubType::BOOST_MOVE_HUB;
-                        break;
-                    case POWERED_UP_HUB_ID:
-                        _lpf2Hub->_hubType = HubType::POWERED_UP_HUB;
-                        break;
-                    case POWERED_UP_REMOTE_ID:
-                        _lpf2Hub->_hubType = HubType::POWERED_UP_REMOTE;
-                        break;
-                    case CONTROL_PLUS_HUB_ID:
-                        _lpf2Hub->_hubType = HubType::CONTROL_PLUS_HUB;
-                        break;
-                    case MARIO_HUB_ID:
-                        _lpf2Hub->_hubType = HubType::MARIO_HUB;
-                        break;
-                    default:
-                        _lpf2Hub->_hubType = HubType::UNKNOWNHUB;
-                        break;
-                    }
-                }
-            }
-            _lpf2Hub->_isConnecting = true;
-        }
-    }
-};
+#include "BleTransportBtstack.h"
+#include "BleTransportNimble.h"
 
 /**
  * @brief Write value to the remote characteristic
@@ -121,9 +19,14 @@ public:
  */
 void Lpf2Hub::WriteValue(byte command[], int size)
 {
+    if (_transport == nullptr)
+    {
+        log_e("BLE transport not initialized");
+        return;
+    }
     byte commandWithCommonHeader[size + 2] = {(byte)(size + 2), 0x00};
     memcpy(commandWithCommonHeader + 2, command, size);
-    _pRemoteCharacteristic->writeValue(commandWithCommonHeader, sizeof(commandWithCommonHeader), false);
+    _transport->writeCharacteristic(commandWithCommonHeader, size + 2);
 }
 
 /**
@@ -758,39 +661,36 @@ void Lpf2Hub::parsePortAction(uint8_t *pData)
 
 /**
  * @brief Callback function for notifications of a specific characteristic
- * @param [in] pBLERemoteCharacteristic The pointer to the characteristic
  * @param [in] pData The pointer to the received data
  * @param [in] length The length of the data array
- * @param [in] isNotify 
  */
-void Lpf2Hub::notifyCallback(
-    NimBLERemoteCharacteristic *pBLERemoteCharacteristic,
-    uint8_t *pData,
-    size_t length,
-    bool isNotify)
+void Lpf2Hub::handleNotification(const uint8_t *pData, uint16_t length)
 {
-    log_d("notify callback for characteristic %s", pBLERemoteCharacteristic->getUUID().toString().c_str());
+    if (length < 3)
+    {
+        return;
+    }
 
     switch (pData[2])
     {
     case (byte)MessageType::HUB_PROPERTIES:
     {
-        parseDeviceInfo(pData);
+        parseDeviceInfo((uint8_t *)pData);
         break;
     }
     case (byte)MessageType::HUB_ATTACHED_IO:
     {
-        parsePortMessage(pData);
+        parsePortMessage((uint8_t *)pData);
         break;
     }
     case (byte)MessageType::PORT_VALUE_SINGLE:
     {
-        parseSensorMessage(pData);
+        parseSensorMessage((uint8_t *)pData);
         break;
     }
     case (byte)MessageType::PORT_OUTPUT_COMMAND_FEEDBACK:
     {
-        parsePortAction(pData);
+        parsePortAction((uint8_t *)pData);
         break;
     }
     }
@@ -802,25 +702,33 @@ void Lpf2Hub::notifyCallback(
 Lpf2Hub::Lpf2Hub(){};
 
 /**
+ * @brief Destructor - releases the BLE transport that belongs to this hub
+ */
+Lpf2Hub::~Lpf2Hub()
+{
+    delete _transport;
+    _transport = nullptr;
+}
+
+/**
  * @brief Init function set the UUIDs and scan for the Hub
  */
 void Lpf2Hub::init()
 {
     _isConnected = false;
     _isConnecting = false;
-    _bleUuid = BLEUUID(LPF2_UUID);
-    _charachteristicUuid = BLEUUID(LPF2_CHARACHTERISTIC);
     _hubType = HubType::UNKNOWNHUB;
 
-    BLEDevice::init("");
-    pBLEScan = BLEDevice::getScan();
+    if (_transport == nullptr)
+    {
+#if defined(LEGOINO_BLE_BTSTACK)
+        _transport = new BleTransportBtstack();
+#elif defined(LEGOINO_BLE_NIMBLE)
+        _transport = new BleTransportNimble();
+#endif
+    }
 
-    pBLEScan->setAdvertisedDeviceCallbacks(new Lpf2HubAdvertisedDeviceCallbacks(this));
-
-    pBLEScan->setActiveScan(true);
-    // start method with callback function to enforce the non blocking scan. If no callback function is used,
-    // the scan starts in a blocking manner
-    pBLEScan->start(_scanDuration, scanEndedCallback);
+    _transport->begin(this, _requestedDeviceAddress, _scanDuration);
 }
 
 /**
@@ -829,7 +737,7 @@ void Lpf2Hub::init()
  */
 void Lpf2Hub::init(std::string deviceAddress)
 {
-    _requestedDeviceAddress = new BLEAddress(deviceAddress);
+    _requestedDeviceAddress = deviceAddress;
     init();
 }
 
@@ -850,7 +758,7 @@ void Lpf2Hub::init(uint32_t scanDuration)
  */
 void Lpf2Hub::init(std::string deviceAddress, uint32_t scanDuration)
 {
-    _requestedDeviceAddress = new BLEAddress(deviceAddress);
+    _requestedDeviceAddress = deviceAddress;
     _scanDuration = scanDuration;
     init();
 }
@@ -859,10 +767,9 @@ void Lpf2Hub::init(std::string deviceAddress, uint32_t scanDuration)
  * @brief Get the address of the HUB (server address)
  * @return HUB Address
  */
-NimBLEAddress Lpf2Hub::getHubAddress()
+LegoHubAddress Lpf2Hub::getHubAddress()
 {
-    NimBLEAddress pAddress = *_pServerAddress;
-    return pAddress;
+    return _transport != nullptr ? _transport->getHubAddress() : LegoHubAddress();
 }
 
 /**
@@ -1083,86 +990,11 @@ void Lpf2Hub::deactivateHubPropertyUpdate(HubPropertyReference hubProperty)
  */
 bool Lpf2Hub::connectHub()
 {
-    BLEAddress pAddress = *_pServerAddress;
-    NimBLEClient *pClient = nullptr;
-
-    log_d("number of ble clients: %d", NimBLEDevice::getClientListSize());
-
-    /** Check if we have a client we should reuse first **/
-    if (NimBLEDevice::getClientListSize())
+    if (_transport == nullptr)
     {
-        /** Special case when we already know this device, we send false as the 
-         *  second argument in connect() to prevent refreshing the service database.
-         *  This saves considerable time and power.
-         */
-        pClient = NimBLEDevice::getClientByPeerAddress(pAddress);
-        if (pClient)
-        {
-            if (!pClient->connect(pAddress, false))
-            {
-                log_e("reconnect failed");
-                return false;
-            }
-            log_d("reconnect client");
-        }
-        /** We don't already have a client that knows this device,
-         *  we will check for a client that is disconnected that we can use.
-         */
-        else
-        {
-            pClient = NimBLEDevice::getDisconnectedClient();
-        }
-    }
-
-    /** No client to reuse? Create a new one. */
-    if (!pClient)
-    {
-        if (NimBLEDevice::getClientListSize() >= NIMBLE_MAX_CONNECTIONS)
-        {
-            log_w("max clients reached - no more connections available: %d", NimBLEDevice::getClientListSize());
-            return false;
-        }
-
-        pClient = NimBLEDevice::createClient();
-    }
-
-    if (!pClient->isConnected())
-    {
-        if (!pClient->connect(pAddress))
-        {
-            log_e("failed to connect");
-            return false;
-        }
-    }
-
-    log_d("connected to: %s, RSSI: %d", pClient->getPeerAddress().toString().c_str(), pClient->getRssi());
-    BLERemoteService *pRemoteService = pClient->getService(_bleUuid);
-    if (pRemoteService == nullptr)
-    {
-        log_e("failed to get ble client");
         return false;
     }
-
-    _pRemoteCharacteristic = pRemoteService->getCharacteristic(_charachteristicUuid);
-    if (_pRemoteCharacteristic == nullptr)
-    {
-        log_e("failed to get ble service");
-        return false;
-    }
-
-    // register notifications (callback function) for the characteristic
-    if (_pRemoteCharacteristic->canNotify())
-    {
-        _pRemoteCharacteristic->subscribe(true, std::bind(&Lpf2Hub::notifyCallback, this, _1, _2, _3, _4), true);
-    }
-
-    // add callback instance to get notified if a disconnect event appears
-    pClient->setClientCallbacks(new Lpf2HubClientCallback(this));
-
-    // Set states
-    _isConnected = true;
-    _isConnecting = false;
-    return true;
+    return _transport->connect();
 }
 
 /**
@@ -1187,7 +1019,7 @@ bool Lpf2Hub::isConnected()
  * @return Scanning status
  */
 bool Lpf2Hub::isScanning() {
-    return pBLEScan->isScanning();
+    return _transport != nullptr && _transport->isScanning();
 }
 
 /**

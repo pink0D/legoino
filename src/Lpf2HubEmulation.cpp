@@ -16,6 +16,8 @@
 
 #include "Lpf2HubEmulation.h"
 
+#if defined(LEGOINO_ENABLE_HUB_EMULATION)
+
 class Lpf2HubServerCallbacks : public NimBLEServerCallbacks
 {
 
@@ -606,5 +608,7 @@ std::string Lpf2HubEmulation::getPortModeInformationRequestPayload(DeviceType de
 
   return payload;
 }
+
+#endif // LEGOINO_ENABLE_HUB_EMULATION
 
 #endif // ESP32

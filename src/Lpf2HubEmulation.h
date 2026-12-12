@@ -17,8 +17,14 @@
 #define Lpf2HubEmulation_h
 
 #include "Arduino.h"
-#include <NimBLEDevice.h>
 #include "Lpf2HubConst.h"
+
+// Hub emulation still uses NimBLE-Arduino and has not been ported to the
+// BTstack att_server API used by the rest of the library. It is disabled by
+// default since Legoino no longer depends on NimBLE. Define
+// LEGOINO_ENABLE_HUB_EMULATION (and provide NimBLE-Arduino) to opt back in.
+#if defined(LEGOINO_ENABLE_HUB_EMULATION)
+#include <NimBLEDevice.h>
 
 typedef void (*WritePortCallback)(byte port, byte value);
 
@@ -85,6 +91,8 @@ public:
   WritePortCallback writePortCallback = nullptr;
 
 };
+
+#endif // LEGOINO_ENABLE_HUB_EMULATION
 
 #endif // Lpf2HubEmulation_h
 

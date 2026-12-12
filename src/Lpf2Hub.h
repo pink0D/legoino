@@ -12,11 +12,11 @@
 #define Lpf2Hub_h
 
 #include "Arduino.h"
-#include "NimBLEDevice.h"
 #include "Lpf2HubConst.h"
 #include "LegoinoCommon.h"
+#include "BleTransport.h"
 
-using namespace std::placeholders;
+class BleTransport;
 
 typedef void (*HubPropertyChangeCallback)(void *hub, HubPropertyReference hubProperty, uint8_t *pData);
 typedef void (*PortValueChangeCallback)(void *hub, byte portNumber, DeviceType deviceType, uint8_t *pData);
@@ -34,6 +34,10 @@ class Lpf2Hub
 public:
   // constructor
   Lpf2Hub();
+  // Releases the BLE transport of this hub. The member declarations below are
+  // part of the public API that sketches use (e.g. _hubName), so the destructor
+  // stays non-virtual - Lpf2Hub (and Boost) are used as concrete objects.
+  ~Lpf2Hub();
 
   // initializer methods
   void init();
@@ -46,7 +50,7 @@ public:
   bool isConnected();
   bool isConnecting();
   bool isScanning();
-  NimBLEAddress getHubAddress();
+  LegoHubAddress getHubAddress();
   HubType getHubType();
   std::string getHubName();
   void setHubName(char name[]);
@@ -123,13 +127,7 @@ public:
   std::string parseHubAdvertisingName(uint8_t *pData);
 
   // BLE specific stuff
-  void notifyCallback(NimBLERemoteCharacteristic *pBLERemoteCharacteristic, uint8_t *pData, size_t length, bool isNotify);
-  BLEUUID _bleUuid;
-  BLEUUID _charachteristicUuid;
-  BLEAddress *_pServerAddress;
-  BLEAddress *_requestedDeviceAddress = nullptr;
-  BLERemoteCharacteristic *_pRemoteCharacteristic;
-  BLEScan *pBLEScan;
+  void handleNotification(const uint8_t *pData, uint16_t length);
   HubType _hubType;
   std::string _hubName;
   boolean _isConnecting;
@@ -142,6 +140,10 @@ private:
   // List of connected devices
   Device connectedDevices[13];
   int numberOfConnectedDevices = 0;
+
+  // BLE transport (BTstack or NimBLE backend, selected at compile time)
+  BleTransport *_transport = nullptr;
+  std::string _requestedDeviceAddress;
 
   //BLE settings
   uint32_t _scanDuration = 10;
