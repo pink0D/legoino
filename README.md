@@ -17,7 +17,7 @@ It is also possible to use the "old" Power Function IR Modules and control them 
 The library is implemented for **ESP32** boards and supports two BLE backends that are detected automatically at compile time from the libraries present in your sketch workspace:
 
 * **[NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)** (>= 2.5.0) — install it via the Arduino library manager; the legacy 1.x API is not supported anymore and no `setup()`/`loop()` changes are needed.
-* **BTstack** (Bluepad32 or a standalone BTstack host) — see the [BTstack guide](doc/BTSTACK.md), this implementation has several differences and limitations
+* **[BTstack](https://github.com/bluekitchen/btstack)** (standalone BTstack host or as a part of [Bluepad32](https://github.com/ricardoquesada/bluepad32)) — see the [BTstack guide](doc/BTSTACK.md), this implementation has several differences and limitations
 
 
 ## Quickstart
@@ -28,6 +28,8 @@ You can find a step by step instruction to your first Legoino project on the fol
 ## Breaking Changes
 
 Starting from version 1.0.0 many functions have been renamed and the global variables have been replaced by callback functions. In former versions the reading of sensor values of single or multiple sensors and even reading sensors from different hubs, was not working properly. Due to the changes to the BLE backend the callbacks can now be part of member functions and don't have to be defined globally.
+
+Starting from version 2.0.0 multiple bluetooth libraries are supported (NimBLE and BTstack). For using with NimBLE, an explicit `#include <NimBLEDevice.h>` is required in the very beginning of the sketch.
 
 So have a look at the changes and adapt your sketches to the new callbacks. You can find a migration guide here:
 [Migration Guide](doc/MIGRATION.md)
