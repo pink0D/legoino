@@ -282,7 +282,7 @@ byte Lpf2HubEmulation::getDeviceTypeForPort(byte portNumber)
   log_d("Number of connected devices: %d", numberOfConnectedDevices);
   for (int idx = 0; idx < numberOfConnectedDevices; idx++)
   {
-    log_v("device %d, port number: %x, device type: %x, callback address: %x", idx, connectedDevices[idx].PortNumber, connectedDevices[idx].DeviceType, connectedDevices[idx].Callback);
+    log_v("device %d, port number: %x, device type: %x", idx, connectedDevices[idx].PortNumber, connectedDevices[idx].DeviceType);
     if (connectedDevices[idx].PortNumber == portNumber)
     {
       log_d("device on port %x has type %x", portNumber, connectedDevices[idx].DeviceType);

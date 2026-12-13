@@ -1045,7 +1045,7 @@ std::string Lpf2Hub::getHubName()
  * @param [in] port Port of the Hub on which the speed of the motor will set (A, B)
  * @param [in] speed Speed of the Motor -100..0..100 negative values will reverse the rotation
  */
-void Lpf2Hub::setBasicMotorSpeed(byte port, int speed = 0)
+void Lpf2Hub::setBasicMotorSpeed(byte port, int speed)
 {
     byte setMotorCommand[8] = {0x81, port, 0x11, 0x51, 0x00, LegoinoCommon::MapSpeed(speed)}; //train, batmobil
     WriteValue(setMotorCommand, 6);
@@ -1113,7 +1113,7 @@ void Lpf2Hub::setDecelerationProfile(byte port, int16_t time)
  * @param [in] maximum Power of the Motor 0..100 (default value = 100)
  * @param [in] brakingStyle Braking style how the motor will stop. Brake(default), Float, Hold are available
  */
-void Lpf2Hub::setTachoMotorSpeedForTime(byte port, int speed, int16_t time = 0, byte maxPower, BrakingStyle brakingStyle)
+void Lpf2Hub::setTachoMotorSpeedForTime(byte port, int speed, int16_t time, byte maxPower, BrakingStyle brakingStyle)
 {
     //Use acc and dec profile (0x03 last two bits set)
     byte *timeBytes = LegoinoCommon::Int16ToByteArray(time);
