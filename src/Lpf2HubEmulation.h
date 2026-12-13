@@ -16,6 +16,8 @@
 #ifndef Lpf2HubEmulation_h
 #define Lpf2HubEmulation_h
 
+#include "BleDetect.h"
+
 #include "Arduino.h"
 #include "Lpf2HubConst.h"
 

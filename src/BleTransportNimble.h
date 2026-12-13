@@ -14,9 +14,11 @@
 #ifndef BleTransportNimble_h
 #define BleTransportNimble_h
 
-#include "BleTransport.h"
+#include "BleDetect.h"
 
 #if defined(ESP32) && defined(LEGOINO_BLE_NIMBLE)
+
+#include "BleTransport.h"
 
 #include <NimBLEDevice.h>
 

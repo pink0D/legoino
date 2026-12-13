@@ -725,6 +725,8 @@ void Lpf2Hub::init()
         _transport = new BleTransportBtstack();
 #elif defined(LEGOINO_BLE_NIMBLE)
         _transport = new BleTransportNimble();
+#else
+        #warning No BLE library was included into sketch. You need to add: #include <NimBLEDevice.h> in the very beginning of the sketch
 #endif
     }
 

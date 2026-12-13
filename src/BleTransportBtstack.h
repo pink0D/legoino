@@ -8,9 +8,11 @@
 #ifndef BleTransportBtstack_h
 #define BleTransportBtstack_h
 
-#include "BleTransport.h"
+#include "BleDetect.h"
 
 #if defined(ESP32) && defined(LEGOINO_BLE_BTSTACK)
+
+#include "BleTransport.h"
 
 #include <btstack.h>
 
