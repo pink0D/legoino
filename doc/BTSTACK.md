@@ -13,7 +13,7 @@ This document covers the **BTstack** backend. If you are using NimBLE-Arduino
 nothing in this document applies to you.
 
 > **Note:** Hub emulation is **not yet supported** on the BTstack backend.
-> `Lpf2HubEmulation` currently requires NimBLE-Arduino.
+> `Lpf2HubEmulation` currently requires NimBLE-Arduino (2.5.x or newer).
 
 ## How the backend is detected
 
@@ -169,7 +169,8 @@ following differences are known:
    be passed to `init(std::string)` in a portable sketch.
 
 2. **Hub emulation is not available.** `Lpf2HubEmulation` is only compiled when
-   `LEGOINO_ENABLE_HUB_EMULATION` is defined, and it still needs NimBLE-Arduino.
+   `LEGOINO_ENABLE_HUB_EMULATION` is defined, and it still needs NimBLE-Arduino
+   (2.5.x or newer).
    A sketch that uses `Lpf2HubEmulation` therefore does not compile with the
    BTstack backend; remove the emulation part of the sketch or use the NimBLE
    backend for it.

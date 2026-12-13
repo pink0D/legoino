@@ -12,24 +12,13 @@
 
 #include <functional>
 
-static void legoino_nimble_scan_ended(NimBLEScanResults results);
-
 // ---- state helpers moved out of the header -------------------------------
 bool BleTransportNimble::isConnected()  { return _hub != nullptr && _hub->_isConnected; }
 bool BleTransportNimble::isConnecting() { return _hub != nullptr && _hub->_isConnecting; }
 bool BleTransportNimble::isScanning()   { return _pScan != nullptr && _pScan->isScanning(); }
 
-static void legoino_nimble_scan_ended(NimBLEScanResults results)
-{
-    log_d("Number of devices: %d", results.getCount());
-    for (int i = 0; i < results.getCount(); i++)
-    {
-        log_d("device[%d]: %s", i, results.getDevice(i).toString().c_str());
-    }
-}
-
 // The scan object and the BLE client are NimBLE singletons shared by all hubs;
-// only the BLEAddress objects allocated by this transport belong to it (they
+// only the NimBLEAddress objects allocated by this transport belong to it (they
 // were leaked before). The client is intentionally left untouched, it is
 // released on disconnect and reused by the next connect().
 BleTransportNimble::~BleTransportNimble()
@@ -45,7 +34,9 @@ void BleTransportNimble::begin(Lpf2Hub *hub, const std::string &requestedAddress
     _hub = hub;
     _scanDuration = scanDurationSec;
 
-    _requestedBleAddress = requestedAddress.empty() ? nullptr : new BLEAddress(requestedAddress);
+    // NimBLE-Arduino 2.x requires the address type explicitly (1.x defaulted
+    // to BLE_ADDR_PUBLIC); keep the previous public-address behaviour.
+    _requestedBleAddress = requestedAddress.empty() ? nullptr : new NimBLEAddress(requestedAddress, BLE_ADDR_PUBLIC);
 
     if (_hub)
     {
@@ -54,14 +45,30 @@ void BleTransportNimble::begin(Lpf2Hub *hub, const std::string &requestedAddress
         _hub->_hubType = HubType::UNKNOWNHUB;
     }
 
-    BLEDevice::init("");
-    _pScan = BLEDevice::getScan();
-    _pScan->setAdvertisedDeviceCallbacks(new BleTransportNimbleAdvCallbacks(this));
+    NimBLEDevice::init("");
+    _pScan = NimBLEDevice::getScan();
+    _pScan->setScanCallbacks(new BleTransportNimbleScanCallbacks(this), false);
     _pScan->setActiveScan(true);
-    _pScan->start(_scanDuration, legoino_nimble_scan_ended);
+    // NimBLE-Arduino 2.x expects the scan duration in milliseconds. A duration
+    // of 0 still means "scan until stopped".
+    _pScan->start(_scanDuration * 1000, false, true);
 }
 
-void BleTransportNimble::handleScanResult(NimBLEAdvertisedDevice *advertisedDevice)
+void BleTransportNimbleScanCallbacks::onScanEnd(const NimBLEScanResults &scanResults, int reason)
+{
+    (void)reason;
+    log_d("Number of devices: %d", scanResults.getCount());
+    for (int i = 0; i < scanResults.getCount(); i++)
+    {
+        const NimBLEAdvertisedDevice *device = scanResults.getDevice(i);
+        if (device != nullptr)
+        {
+            log_d("device[%d]: %s", i, device->toString().c_str());
+        }
+    }
+}
+
+void BleTransportNimble::handleScanResult(const NimBLEAdvertisedDevice *advertisedDevice)
 {
     log_d("advertised device: %s", advertisedDevice->toString().c_str());
 
@@ -70,7 +77,7 @@ void BleTransportNimble::handleScanResult(NimBLEAdvertisedDevice *advertisedDevi
         (_requestedBleAddress == nullptr || advertisedDevice->getAddress().equals(*_requestedBleAddress)))
     {
         advertisedDevice->getScan()->stop();
-        _pServerAddress = new BLEAddress(advertisedDevice->getAddress());
+        _pServerAddress = new NimBLEAddress(advertisedDevice->getAddress());
 
         if (_hub)
         {
@@ -78,12 +85,15 @@ void BleTransportNimble::handleScanResult(NimBLEAdvertisedDevice *advertisedDevi
 
             if (advertisedDevice->haveManufacturerData())
             {
-                uint8_t *manufacturerData = (uint8_t *)advertisedDevice->getManufacturerData().data();
-                uint8_t manufacturerDataLength = advertisedDevice->getManufacturerData().length();
-                if (manufacturerDataLength >= 4)
+                // Keep the returned std::string in scope: getManufacturerData()
+                // returns by value, so calling .data() on the temporary would
+                // leave a dangling pointer.
+                std::string manufacturerData = advertisedDevice->getManufacturerData();
+                if (manufacturerData.length() >= 4)
                 {
-                    log_d("manufacturer data hub type: %x", manufacturerData[3]);
-                    switch (manufacturerData[3])
+                    uint8_t hubType = static_cast<uint8_t>(manufacturerData[3]);
+                    log_d("manufacturer data hub type: %x", hubType);
+                    switch (hubType)
                     {
                     case DUPLO_TRAIN_HUB_ID:   _hub->_hubType = HubType::DUPLO_TRAIN_HUB;   break;
                     case BOOST_MOVE_HUB_ID:    _hub->_hubType = HubType::BOOST_MOVE_HUB;    break;
@@ -110,9 +120,9 @@ bool BleTransportNimble::connect()
     NimBLEAddress address = *_pServerAddress;
     NimBLEClient *pClient = nullptr;
 
-    log_d("number of ble clients: %d", NimBLEDevice::getClientListSize());
+    log_d("number of ble clients: %d", (int)NimBLEDevice::getCreatedClientCount());
 
-    if (NimBLEDevice::getClientListSize())
+    if (NimBLEDevice::getCreatedClientCount())
     {
         pClient = NimBLEDevice::getClientByPeerAddress(address);
         if (pClient)
@@ -132,12 +142,14 @@ bool BleTransportNimble::connect()
 
     if (!pClient)
     {
-        if (NimBLEDevice::getClientListSize() >= NIMBLE_MAX_CONNECTIONS)
+        // NimBLE-Arduino 2.x returns nullptr once the maximum number of clients
+        // (NIMBLE_MAX_CONNECTIONS) has been reached.
+        pClient = NimBLEDevice::createClient();
+        if (pClient == nullptr)
         {
-            log_w("max clients reached - no more connections available: %d", NimBLEDevice::getClientListSize());
+            log_w("max clients reached - no more connections available: %d", (int)NimBLEDevice::getCreatedClientCount());
             return false;
         }
-        pClient = NimBLEDevice::createClient();
     }
 
     if (!pClient->isConnected())
@@ -151,7 +163,7 @@ bool BleTransportNimble::connect()
 
     log_d("connected to: %s, RSSI: %d", pClient->getPeerAddress().toString().c_str(), pClient->getRssi());
 
-    BLERemoteService *pRemoteService = pClient->getService(_bleUuid);
+    NimBLERemoteService *pRemoteService = pClient->getService(_bleUuid);
     if (pRemoteService == nullptr)
     {
         log_e("failed to get ble service");
@@ -193,7 +205,7 @@ void BleTransportNimble::writeCharacteristic(const uint8_t *data, uint16_t lengt
         log_e("remote characteristic not available");
         return;
     }
-    _pRemoteCharacteristic->writeValue((uint8_t *)data, length, false);
+    _pRemoteCharacteristic->writeValue(data, length, false);
 }
 
 LegoHubAddress BleTransportNimble::getHubAddress()
@@ -225,13 +237,14 @@ void BleTransportNimble::onNotify(NimBLERemoteCharacteristic *pChr, uint8_t *pDa
     }
 }
 
-void BleTransportNimbleClientCallbacks::onDisconnect(BLEClient *pClient)
+void BleTransportNimbleClientCallbacks::onDisconnect(NimBLEClient *pClient, int reason)
 {
     (void)pClient;
+    (void)reason;
     _transport->handleClientDisconnect();
 }
 
-void BleTransportNimbleAdvCallbacks::onResult(NimBLEAdvertisedDevice *advertisedDevice)
+void BleTransportNimbleScanCallbacks::onResult(const NimBLEAdvertisedDevice *advertisedDevice)
 {
     _transport->handleScanResult(advertisedDevice);
 }

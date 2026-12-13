@@ -16,7 +16,7 @@ It is also possible to use the "old" Power Function IR Modules and control them 
 
 The library is implemented for **ESP32** boards and supports two BLE backends that are detected automatically at compile time from the libraries present in your sketch workspace:
 
-* **[NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)** (>= 1.0.1) — install it via the Arduino library manager; no `setup()`/`loop()` changes are needed.
+* **[NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)** (>= 2.5.0) — install it via the Arduino library manager; the legacy 1.x API is not supported anymore and no `setup()`/`loop()` changes are needed.
 * **BTstack** (Bluepad32 or a standalone BTstack host) — see the [BTstack guide](doc/BTSTACK.md), this implementation has several differences and limitations
 
 
@@ -490,7 +490,7 @@ Thanks to [@wmarkow](https://github.com/wmarkow) for his detailed input about hu
 
 # Remarks
 
-Prerequisite of that library is the NimBLE-Arduino library (https://github.com/h2zero/NimBLE-Arduino) with at least version 1.0.1. Otherwise the notifications of changed characteristic values will not work. So just install the version 1.0.1 of that library via the Arduino Library manager or the platform.io library manager (https://www.arduinolibraries.info/libraries/nim-ble-arduino) as a prerequisite.
+Prerequisite of that library is the NimBLE-Arduino library (https://github.com/h2zero/NimBLE-Arduino) with at least version 2.5.0. Legoino is built against the NimBLE-Arduino 2.x API, so the legacy 1.x releases are not supported anymore. So just install version 2.5.0 (or newer) of that library via the Arduino Library manager or the platform.io library manager (https://www.arduinolibraries.info/libraries/nim-ble-arduino) as a prerequisite.
 
 Up to now the library is only tested for a Powered Up Train controllers, Boost controllers, Control+ Hubs, PoweredUp Remote, Duplo Train Hub and Mario Hub. You can connect to your Hub, set the LED color, set the Hub name, control the motors (speed, port, movements) and shut down the Hub via a Arduino command. You also are able to read in hub device infos (RSSI, battery level, tilt) and sensor values (color, distance, rotation angle).
 

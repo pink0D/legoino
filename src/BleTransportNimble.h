@@ -3,6 +3,12 @@
  *
  * Guarded by LEGOINO_BLE_NIMBLE so it can be included unconditionally by
  * Lpf2Hub.cpp; the whole backend compiles to nothing when BTstack is selected.
+ *
+ * This backend targets the NimBLE-Arduino 2.5 API.
+ * The 1.x API is not supported anymore: scan callbacks were renamed to
+ * NimBLEScanCallbacks, NimBLEScan::start() lost its completion callback and
+ * now takes milliseconds, and NimBLEClientCallbacks::onDisconnect() reports a
+ * disconnect reason.
  */
 
 #ifndef BleTransportNimble_h
@@ -14,29 +20,37 @@
 
 #include <NimBLEDevice.h>
 
+// Fail early with a readable message instead of a wall of type errors when a
+// pre-2.x NimBLE-Arduino is installed. NIMBLE_CPP_VERSION only exists from 2.4
+// on, so anything older is rejected as well.
+#if !defined(NIMBLE_CPP_VERSION) || NIMBLE_CPP_VERSION < 0x020500
+#error "Legoino's NimBLE backend requires NimBLE-Arduino 2.5.0 or newer"
+#endif
+
 #include "Lpf2HubConst.h"
 
 class Lpf2Hub;
 class BleTransportNimble;
 
-class BleTransportNimbleClientCallbacks : public BLEClientCallbacks
+class BleTransportNimbleClientCallbacks : public NimBLEClientCallbacks
 {
 public:
-    BleTransportNimbleClientCallbacks(BleTransportNimble *transport) : _transport(transport) {}
+    explicit BleTransportNimbleClientCallbacks(BleTransportNimble *transport) : _transport(transport) {}
 
-    void onConnect(BLEClient *pClient) override {}
-    void onDisconnect(BLEClient *pClient) override;
+    void onConnect(NimBLEClient *pClient) override { (void)pClient; }
+    void onDisconnect(NimBLEClient *pClient, int reason) override;
 
 private:
     BleTransportNimble *_transport;
 };
 
-class BleTransportNimbleAdvCallbacks : public NimBLEAdvertisedDeviceCallbacks
+class BleTransportNimbleScanCallbacks : public NimBLEScanCallbacks
 {
 public:
-    BleTransportNimbleAdvCallbacks(BleTransportNimble *transport) : _transport(transport) {}
+    explicit BleTransportNimbleScanCallbacks(BleTransportNimble *transport) : _transport(transport) {}
 
-    void onResult(NimBLEAdvertisedDevice *advertisedDevice) override;
+    void onResult(const NimBLEAdvertisedDevice *advertisedDevice) override;
+    void onScanEnd(const NimBLEScanResults &scanResults, int reason) override;
 
 private:
     BleTransportNimble *_transport;
@@ -57,7 +71,7 @@ public:
 
     ~BleTransportNimble() override;
 
-    void handleScanResult(NimBLEAdvertisedDevice *advertisedDevice);
+    void handleScanResult(const NimBLEAdvertisedDevice *advertisedDevice);
     void handleClientDisconnect();
 
 private:
@@ -66,12 +80,12 @@ private:
     Lpf2Hub *_hub = nullptr;
     NimBLEScan *_pScan = nullptr;
     NimBLEClient *_pClient = nullptr;
-    BLERemoteCharacteristic *_pRemoteCharacteristic = nullptr;
+    NimBLERemoteCharacteristic *_pRemoteCharacteristic = nullptr;
 
-    BLEUUID _bleUuid = BLEUUID(LPF2_UUID);
-    BLEUUID _characteristicUuid = BLEUUID(LPF2_CHARACHTERISTIC);
-    BLEAddress *_pServerAddress = nullptr;
-    BLEAddress *_requestedBleAddress = nullptr;
+    NimBLEUUID _bleUuid = NimBLEUUID(LPF2_UUID);
+    NimBLEUUID _characteristicUuid = NimBLEUUID(LPF2_CHARACHTERISTIC);
+    NimBLEAddress *_pServerAddress = nullptr;
+    NimBLEAddress *_requestedBleAddress = nullptr;
 
     uint32_t _scanDuration = 10;
 };

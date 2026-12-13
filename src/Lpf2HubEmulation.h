@@ -21,8 +21,10 @@
 
 // Hub emulation still uses NimBLE-Arduino and has not been ported to the
 // BTstack att_server API used by the rest of the library. It is disabled by
-// default since Legoino no longer depends on NimBLE. Define
-// LEGOINO_ENABLE_HUB_EMULATION (and provide NimBLE-Arduino) to opt back in.
+// default and must be opted into with LEGOINO_ENABLE_HUB_EMULATION.
+//
+// The emulation now targets the NimBLE-Arduino 2.x API (NimBLEConnInfo based
+// server callbacks), so a 2.5.x release is required.
 #if defined(LEGOINO_ENABLE_HUB_EMULATION)
 #include <NimBLEDevice.h>
 
@@ -38,13 +40,13 @@ class Lpf2HubEmulation
 {
 private:
   // Notification callbacks if values are written to the characteristic
-  BLEUUID _bleUuid;
-  BLEUUID _charachteristicUuid;
-  BLEAddress *_pServerAddress;
-  BLEServer *_pServer;
-  BLEService *_pService;
-  BLEAddress *_hubAddress = nullptr;
-  BLEAdvertising *_pAdvertising;
+  NimBLEUUID _bleUuid;
+  NimBLEUUID _charachteristicUuid;
+  NimBLEAddress *_pServerAddress;
+  NimBLEServer *_pServer;
+  NimBLEService *_pService;
+  NimBLEAddress *_hubAddress = nullptr;
+  NimBLEAdvertising *_pAdvertising;
 
     // Hub information values
   int8_t _rssi;
@@ -87,7 +89,7 @@ public:
 
   bool isConnected = false;
   bool isPortInitialized = false;
-  BLECharacteristic *pCharacteristic;
+  NimBLECharacteristic *pCharacteristic;
   WritePortCallback writePortCallback = nullptr;
 
 };
