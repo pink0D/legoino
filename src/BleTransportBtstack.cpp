@@ -29,6 +29,7 @@ bool BleTransportBtstack::isScanning()   { return _state == STATE_SCANNING; }
 //   00001624-1212-efde-1623-785feabcd123
 static const uint8_t LPF2_SERVICE_UUID[16] = {0x00, 0x00, 0x16, 0x23, 0x12, 0x12, 0xEF, 0xDE, 0x16, 0x23, 0x78, 0x5F, 0xEA, 0xBC, 0xD1, 0x23};
 static const uint8_t LPF2_CHARACTERISTIC_UUID[16] = {0x00, 0x00, 0x16, 0x24, 0x12, 0x12, 0xEF, 0xDE, 0x16, 0x23, 0x78, 0x5F, 0xEA, 0xBC, 0xD1, 0x23};
+static const uint16_t LPF2_SERVICE_UUID16 = 0x1623;
 
 // Bluetooth SIG company identifier: LEGO System A/S
 #define LEGO_COMPANY_ID 0x0397
@@ -340,6 +341,7 @@ void BleTransportBtstack::doBeginOnMainThread()
     // Active scan so scan responses (local name) are also received.
     gap_set_scan_parameters(1, 0x0030, 0x0030);
     gap_start_scan();
+    log_d("LE scan started");
 
     btstack_run_loop_remove_timer(&_scanTimer);
     btstack_run_loop_set_timer_context(&_scanTimer, this);
@@ -384,10 +386,15 @@ void BleTransportBtstack::stopScanIfNobodyElseScans()
             return;
         }
     }
+    log_d("stopping LE scan");
     gap_stop_scan();
 }
 
-bool BleTransportBtstack::connect()
+bool BleTransportBtstack::connect() {
+    return connect(5000); // backward compatibility with NimBLE stack, connect() was a blocking call
+}
+
+bool BleTransportBtstack::connect(int timeoutMillis)
 {
     if (_state == STATE_READY ||
         _state == STATE_W4_CONNECTION ||
@@ -404,6 +411,19 @@ bool BleTransportBtstack::connect()
     _connectCallbackRegistration.context = this;
     _connectCallbackRegistration.callback = &BleTransportBtstack::connectOnMainThread;
     btstack_run_loop_execute_on_main_thread(&_connectCallbackRegistration);
+
+    if (timeoutMillis > 0) {
+
+        int timeout = 0;
+
+        while (!isConnected() && timeout < timeoutMillis) {
+            timeout += 100;
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+
+        return isConnected();
+    }
+
     return true;
 }
 
@@ -432,6 +452,8 @@ void BleTransportBtstack::handleAdvertisingReport(uint8_t *packet)
     uint8_t hubTypeId = 0;
     bool haveManufacturerData = false;
     char localName[32] = {0};
+    // Bitmask of AD types seen (for diagnostic logging).
+    uint32_t adTypeMask = 0;
 
     ad_context_t context;
     ad_iterator_init(&context, dataLength, data);
@@ -440,15 +462,32 @@ void BleTransportBtstack::handleAdvertisingReport(uint8_t *packet)
         uint8_t type = ad_iterator_get_data_type(&context);
         uint8_t len = ad_iterator_get_data_len(&context);
         const uint8_t *value = ad_iterator_get_data(&context);
+        if (type < 32) adTypeMask |= (1UL << type);
 
         switch (type)
         {
+        case 0x02:  // incomplete list of 16-bit service UUIDs
+        case 0x03:  // complete list of 16-bit service UUIDs
+            for (uint8_t i = 0; (i + 2) <= len; i += 2)
+            {
+                // 16-bit UUIDs are stored little-endian in AD data.
+                if (value[i] == (LPF2_SERVICE_UUID16 & 0xFF) &&
+                    value[i + 1] == ((LPF2_SERVICE_UUID16 >> 8) & 0xFF))
+                    uuidMatched = true;
+            }
+            break;
         case 0x06:  // incomplete list of 128-bit service UUIDs
         case 0x07:  // complete list of 128-bit service UUIDs
             for (uint8_t i = 0; (i + 16) <= len; i += 16)
             {
                 if (memcmp(&value[i], LPF2_SERVICE_UUID, 16) == 0) uuidMatched = true;
             }
+            break;
+        case 0x14:  // service data - 16-bit UUID
+            if (len >= 2 &&
+                value[0] == (LPF2_SERVICE_UUID16 & 0xFF) &&
+                value[1] == ((LPF2_SERVICE_UUID16 >> 8) & 0xFF))
+                uuidMatched = true;
             break;
         case 0x16:  // service data - 128-bit UUID
             if (len >= 16 && memcmp(value, LPF2_SERVICE_UUID, 16) == 0) uuidMatched = true;
@@ -474,13 +513,35 @@ void BleTransportBtstack::handleAdvertisingReport(uint8_t *packet)
         ad_iterator_next(&context);
     }
 
+    // ---- diagnostic: track advertising reports to debug scan issues ----
+    static uint32_t adReportCount = 0;
+    adReportCount++;
+
+    if (haveManufacturerData || uuidMatched) {
+        log_d("ad #%u LEGO: %02x:%02x:%02x:%02x:%02x:%02x, uuid=%d, mfg=%d, hubId=0x%02x, name=\"%s\", state=%d, adTypes=0x%08x",
+              adReportCount,
+              address[5], address[4], address[3], address[2], address[1], address[0],
+              uuidMatched, haveManufacturerData, hubTypeId,
+              localName[0] ? localName : "(none)",
+              _state,
+              (unsigned int)adTypeMask);
+    } else if ((adReportCount % 100) == 0) {
+        log_d("ad #%u heartbeat (non-LEGO): last=%02x:%02x:%02x:%02x:%02x:%02x, state=%d",
+              adReportCount,
+              address[5], address[4], address[3], address[2], address[1], address[0],
+              _state);
+    }
+    // ---- end diagnostic ----
+
     // optional address filter
     if (_hasRequestedAddress && memcmp(address, _requestedAddress, 6) != 0)
     {
         return;
     }
 
-    if (!uuidMatched)
+    // A hub may advertise the LPF2 service UUID, the LEGO manufacturer data,
+    // or both. Accept either as a valid LEGO hub identification.
+    if (!uuidMatched && !haveManufacturerData)
     {
         // BTstack does not merge scan responses into the advertisement. A scan
         // response which only carries the local name completes the hub that has
@@ -682,7 +743,19 @@ void BleTransportBtstack::handleQueryComplete(uint8_t *packet, uint8_t status)
                 _hub->_isConnected = true;
                 _hub->_isConnecting = false;
             }
-            log_i("LEGO hub ready (connection handle 0x%04x)", _connectionHandle);
+
+            // The ATT MTU is only valid after the first GATT query has completed
+            // (auto-negotiated before service discovery), and the connection
+            // interval has been settled by the controller at this point.
+            uint16_t mtu = 0;
+            gatt_client_get_mtu(_connectionHandle, &mtu);
+            // gap_le_connection_interval() returns the negotiated interval in
+            // units of 1.25 ms; convert it to milliseconds for the log.
+            uint16_t connInterval = gap_le_connection_interval(_connectionHandle);
+            uint16_t connIntervalMs = (uint16_t)(((uint32_t)connInterval * 5u) / 4u);
+            uint16_t connIntervalMsFraction = (uint16_t)((((uint32_t)connInterval * 5u) % 4u) * 25u);
+            log_i("LEGO hub ready (handle 0x%04x): ATT MTU=%u, conn interval=%u.%02u ms",
+                  _connectionHandle, mtu, connIntervalMs, connIntervalMsFraction);
         }
         else
         {

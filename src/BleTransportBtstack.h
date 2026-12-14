@@ -64,6 +64,7 @@ public:
 
     void begin(Lpf2Hub *hub, const std::string &requestedAddress, uint32_t scanDurationSec) override;
     bool connect() override;
+    bool connect(int timeoutMillis);
     bool isConnected() override;
     bool isConnecting() override;
     bool isScanning() override;
