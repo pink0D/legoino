@@ -20,6 +20,7 @@ legoino + BTstack + Bluepad32 implementation limits the way how the gamepad and 
 5. Use sticks to control motors attached to the hub: 
    - right for steering (port A)
    - left stick for driving (combined ports B + C)
+6. Press and hold the hub's button for 1 second to disconnect from ESP32
 
 This example assumes the hub is a CONTROL+ Technic Hub (88012) and the attached motors are Technic Large Motors (88013)
 All other types of hubs / motors / sensors from legoino library can be also used. 
@@ -31,7 +32,6 @@ See the other examples to understand how to use them in your sketch
 
 // Virtual Port
 // steering calibration
-// disconnect on button click
 
 #include <Bluepad32.h>
 
@@ -42,6 +42,7 @@ See the other examples to understand how to use them in your sketch
 
 ControllerPtr gamepad = nullptr;
 bool canConnect = false;
+unsigned long buttonTimePressed = 0;
 
 Lpf2Hub myHub;
 byte portD = (byte)ControlPlusHubPort::D;
@@ -63,10 +64,12 @@ void updateMotors() {
     // - or increade BLE interval from 6..12 to 24..40 
     // (which will result in 30ms transmission interval so hub executes all commands before next update)
     
-    float speed = input_speed.load();
-    float steer = input_steer.load();
+    // input values are normalized from -1.0 to 1.0
+    // hub port output range is -100..100
+    float speed = input_speed.load() * 100;
+    float steer = input_steer.load() * 100;
 
-    myHub.setBasicMotorSpeed(portD, speed * 100.0);
+    myHub.setBasicMotorSpeed(portD, speed);
 }
 
 float normalizeStickInput(int input) {
@@ -92,7 +95,7 @@ void processGamepad(ControllerPtr gamepad) {
     // handle only one button click
     if (buttonState && !savedButtonState) {
 
-        if (myHub.isConnected()) {
+        /*if (myHub.isConnected()) {
             
             Serial.println("Disconnecting HUB");
             myHub.disconnectHub();
@@ -102,7 +105,8 @@ void processGamepad(ControllerPtr gamepad) {
 
             canConnect = false; // next hub search is started intentionally
 
-        } else if (canConnect == false) {
+        } else*/ 
+        if (canConnect == false) {
             
             Serial.println("Starting HUB search");
             
@@ -111,6 +115,21 @@ void processGamepad(ControllerPtr gamepad) {
     }
 
     savedButtonState = buttonState;
+}
+
+void hubPropertyChangeCallback(void *hub, HubPropertyReference hubProperty, uint8_t *pData) {
+  Lpf2Hub *myHub = (Lpf2Hub *)hub;
+
+  if (hubProperty == HubPropertyReference::BUTTON) {
+    // Returns 1 when pressed, 0 when released
+    byte buttonState = (byte)myHub->parseHubButton(pData);
+    
+    if (buttonState == 1) {
+      buttonTimePressed = millis();
+    } else {
+      buttonTimePressed = 0;
+    }
+  }
 }
 
 void hubControlTask(void *ctx) {
@@ -145,6 +164,13 @@ void hubControlTask(void *ctx) {
             }
         }
 
+
+        buttonTimePressed = 0;
+        myHub.activateHubPropertyUpdate(HubPropertyReference::BUTTON, hubPropertyChangeCallback);
+
+        // wait before first commands
+        delay(500);
+
         // send motor commands with 0x10 flag (no feedback to save hub's limited transmission bandwith)
         myHub.setRequestCommandFeedback(false);
 
@@ -158,6 +184,19 @@ void hubControlTask(void *ctx) {
             vTaskDelayUntil( &xLastWakeTime, xPeriod );
 
             updateMotors();
+
+            if (buttonTimePressed > 0) {
+                if (millis() - buttonTimePressed > 1000) {
+                    Serial.println("Disconnecting HUB");
+                    myHub.disconnectHub();
+
+                    canConnect = false; // next hub search is started intentionally
+
+                    //gamepad->disconnect();
+                    //gamepad = nullptr;
+
+                }
+            }
         }        
 
         Serial.println("ControlPlus hub is disconnected");
