@@ -83,6 +83,9 @@ public:
   void setLedRGBColor(char red, char green, char blue);
   void setLedHSVColor(int hue, double saturation, double value);
 
+  // sets command feedback for motor commands
+  void setRequestCommandFeedback(bool flag);
+
   void stopBasicMotor(byte port);
   void setBasicMotorSpeed(byte port, int speed);
 
@@ -152,6 +155,7 @@ private:
 
   //BLE settings
   uint32_t _scanDuration = 10;
+  bool requestCommandFeedback = true;  
 };
 
 #endif // Lpf2Hub_h

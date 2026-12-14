@@ -1125,13 +1125,21 @@ std::string Lpf2Hub::getHubName()
 }
 
 /**
+ * @brief Set requestCommandFeedback for motor commands
+ * @param [in] flag Flag (true/false) for requesting command feedback
+ */
+void Lpf2Hub::setRequestCommandFeedback(bool flag) {
+    requestCommandFeedback = flag;
+}
+
+/**
  * @brief Set the motor speed on a defined port. 
  * @param [in] port Port of the Hub on which the speed of the motor will set (A, B)
  * @param [in] speed Speed of the Motor -100..0..100 negative values will reverse the rotation
  */
 void Lpf2Hub::setBasicMotorSpeed(byte port, int speed)
 {
-    byte setMotorCommand[8] = {0x81, port, 0x11, 0x51, 0x00, LegoinoCommon::MapSpeed(speed)}; //train, batmobil
+    byte setMotorCommand[8] = {0x81, port, requestCommandFeedback ? 0x11 : 0x10, 0x51, 0x00, LegoinoCommon::MapSpeed(speed)}; //train, batmobil
     WriteValue(setMotorCommand, 6);
 }
 
@@ -1152,7 +1160,7 @@ void Lpf2Hub::stopBasicMotor(byte port)
 void Lpf2Hub::setTachoMotorSpeed(byte port, int speed, byte maxPower, BrakingStyle brakingStyle)
 {
     //Use acc and dec profile (0x03 last two bits set)
-    byte setMotorCommand[8] = {0x81, port, 0x11, 0x01, LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
+    byte setMotorCommand[8] = {0x81, port, requestCommandFeedback ? 0x11 : 0x10, 0x01, LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
     WriteValue(setMotorCommand, 8);
 }
 
@@ -1201,7 +1209,7 @@ void Lpf2Hub::setTachoMotorSpeedForTime(byte port, int speed, int16_t time, byte
 {
     //Use acc and dec profile (0x03 last two bits set)
     byte *timeBytes = LegoinoCommon::Int16ToByteArray(time);
-    byte setMotorCommand[10] = {0x81, port, 0x11, 0x09, timeBytes[0], timeBytes[1], LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
+    byte setMotorCommand[10] = {0x81, port, requestCommandFeedback ? 0x11 : 0x10, 0x09, timeBytes[0], timeBytes[1], LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
     WriteValue(setMotorCommand, 10);
 }
 
@@ -1217,7 +1225,7 @@ void Lpf2Hub::setTachoMotorSpeedForDegrees(byte port, int speed, int32_t degrees
 {
     byte *degreeBytes = LegoinoCommon::Int32ToByteArray(degrees);
     //Use acc and dec profile (0x03 last two bits set)
-    byte setMotorCommand[12] = {0x81, port, 0x11, 0x0B, degreeBytes[0], degreeBytes[1], degreeBytes[2], degreeBytes[3], LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
+    byte setMotorCommand[12] = {0x81, port, requestCommandFeedback ? 0x11 : 0x10, 0x0B, degreeBytes[0], degreeBytes[1], degreeBytes[2], degreeBytes[3], LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
     WriteValue(setMotorCommand, 12);
 }
 
@@ -1233,7 +1241,7 @@ void Lpf2Hub::setAbsoluteMotorPosition(byte port, int speed, int32_t position, b
 {
     byte *positionBytes = LegoinoCommon::Int32ToByteArray(position);
     //Use acc and dec profile (0x03 last two bits set)
-    byte setMotorCommand[12] = {0x81, port, 0x11, 0x0D, positionBytes[0], positionBytes[1], positionBytes[2], positionBytes[3], LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
+    byte setMotorCommand[12] = {0x81, port, requestCommandFeedback ? 0x11 : 0x10, 0x0D, positionBytes[0], positionBytes[1], positionBytes[2], positionBytes[3], LegoinoCommon::MapSpeed(speed), maxPower, (byte)brakingStyle, 0x03};
     WriteValue(setMotorCommand, 12);
 }
 
@@ -1247,7 +1255,7 @@ void Lpf2Hub::setAbsoluteMotorEncoderPosition(byte port, int32_t position)
     byte *positionBytes = LegoinoCommon::Int32ToByteArray(position);
     //WriteModeData (0x51)
     //PresetEncoder mode (0x02)
-    byte setMotorCommand[9] = {0x81, port, 0x11, 0x51, 0x02, positionBytes[0], positionBytes[1], positionBytes[2], positionBytes[3]};
+    byte setMotorCommand[9] = {0x81, port, requestCommandFeedback ? 0x11 : 0x10, 0x51, 0x02, positionBytes[0], positionBytes[1], positionBytes[2], positionBytes[3]};
     WriteValue(setMotorCommand, 9);
 }
 
@@ -1264,7 +1272,7 @@ void Lpf2Hub::setTachoMotorSpeedsForDegrees(int speedLeft, int speedRight, int32
     byte *degreeBytes = LegoinoCommon::Int32ToByteArray(degrees);
     byte port = (byte)MoveHubPort::AB;
     //Use acc and dec profile (0x03 last two bits set)
-    byte setMotorCommand[13] = {0x81, port, 0x11, 0x0C, degreeBytes[0], degreeBytes[1], degreeBytes[2], degreeBytes[3], LegoinoCommon::MapSpeed(speedLeft), LegoinoCommon::MapSpeed(speedRight), maxPower, (byte)brakingStyle, 0x03}; //boost with time
+    byte setMotorCommand[13] = {0x81, port, requestCommandFeedback ? 0x11 : 0x10, 0x0C, degreeBytes[0], degreeBytes[1], degreeBytes[2], degreeBytes[3], LegoinoCommon::MapSpeed(speedLeft), LegoinoCommon::MapSpeed(speedRight), maxPower, (byte)brakingStyle, 0x03}; //boost with time
     WriteValue(setMotorCommand, 13);
 }
 
