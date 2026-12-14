@@ -50,6 +50,19 @@ public:
     // copied immediately; the caller may release its buffer on return.
     virtual void writeCharacteristic(const uint8_t *data, uint16_t length) = 0;
 
+    // Request a BLE connection parameter update.
+    // minInterval / maxInterval are in units of 1.25 ms (BLE spec units).
+    // Latency and supervision timeout are left at platform defaults.
+    virtual void requestConnectionParameterUpdate(int minInterval, int maxInterval) = 0;
+
+    // Return the ATT MTU currently negotiated on this connection (or 23 if
+    // not connected / not yet negotiated).
+    virtual int getMTU() = 0;
+
+    // Return the currently negotiated BLE connection interval in units of
+    // 1.25 ms (or 0 when not connected).
+    virtual int getConnectionInterval() = 0;
+
     // Currently connected hub address (see LegoHubAddress above).
     virtual LegoHubAddress getHubAddress() = 0;
 };

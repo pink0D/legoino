@@ -176,6 +176,13 @@ static void dispatchConnectionComplete(uint8_t *packet)
           peerAddress[2], peerAddress[1], peerAddress[0]);
 }
 
+static void dispatchConnectionUpdateComplete(uint8_t *packet)
+{
+    hci_con_handle_t handle = gap_subevent_le_connection_update_complete_get_connection_handle(packet);
+    BleTransportBtstack *hub = findHubByConnectionHandle(handle);
+    if (hub) hub->handleConnectionUpdateComplete(packet);
+}
+
 static void legoino_hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
 {
     (void)channel;
@@ -197,11 +204,18 @@ static void legoino_hci_packet_handler(uint8_t packet_type, uint16_t channel, ui
         dispatchAdvertisingReport(packet);
         break;
     case HCI_EVENT_META_GAP:
-        if (hci_event_gap_meta_get_subevent_code(packet) == GAP_SUBEVENT_LE_CONNECTION_COMPLETE)
+    {
+        uint8_t subevent = hci_event_gap_meta_get_subevent_code(packet);
+        if (subevent == GAP_SUBEVENT_LE_CONNECTION_COMPLETE)
         {
             dispatchConnectionComplete(packet);
         }
+        else if (subevent == GAP_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE)
+        {
+            dispatchConnectionUpdateComplete(packet);
+        }
         break;
+    }
     case HCI_EVENT_DISCONNECTION_COMPLETE:
     {
         hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
@@ -700,6 +714,24 @@ void BleTransportBtstack::handleConnectionComplete(uint8_t *packet)
         &legoino_gatt_client_packet_handler, _connectionHandle, LPF2_SERVICE_UUID);
 }
 
+void BleTransportBtstack::handleConnectionUpdateComplete(uint8_t *packet)
+{
+    uint8_t status = gap_subevent_le_connection_update_complete_get_status(packet);
+    if (status != ERROR_CODE_SUCCESS)
+    {
+        log_w("connection parameter update rejected (status 0x%02x)", status);
+        return;
+    }
+
+    uint16_t connInterval = gap_subevent_le_connection_update_complete_get_connection_interval(packet);
+    uint16_t latency       = gap_subevent_le_connection_update_complete_get_conn_latency(packet);
+    uint16_t timeout       = gap_subevent_le_connection_update_complete_get_supervision_timeout(packet);
+    uint16_t connIntervalMs = (uint16_t)(((uint32_t)connInterval * 5u) / 4u);
+    uint16_t connIntervalMsFraction = (uint16_t)((((uint32_t)connInterval * 5u) % 4u) * 25u);
+    log_i("connection parameter update accepted: interval=%u * 1.25 ms (%u.%02u ms), latency=%u, timeout=%u * 10 ms",
+          connInterval, connIntervalMs, connIntervalMsFraction, latency, timeout);
+}
+
 void BleTransportBtstack::handleDisconnection(uint8_t *packet)
 {
     (void)packet;
@@ -912,6 +944,63 @@ void BleTransportBtstack::writeOnMainThread(void *context)
     xSemaphoreTake(hub->_writeMutex, portMAX_DELAY);
     w->inUse = false;
     xSemaphoreGive(hub->_writeMutex);
+}
+
+void BleTransportBtstack::requestConnectionParameterUpdate(int minInterval, int maxInterval)
+{
+    if (_connectionHandle == HCI_CON_HANDLE_INVALID || _connParamUpdateQueued)
+    {
+        if (_connectionHandle == HCI_CON_HANDLE_INVALID)
+            log_w("cannot request connection parameter update: not connected");
+        return;
+    }
+    _connParamUpdateMinInterval = (uint16_t)minInterval;
+    _connParamUpdateMaxInterval = (uint16_t)maxInterval;
+    _connParamUpdateQueued = true;
+    _connParamUpdateRegistration.context = this;
+    _connParamUpdateRegistration.callback = &BleTransportBtstack::connParamUpdateOnMainThread;
+    btstack_run_loop_execute_on_main_thread(&_connParamUpdateRegistration);
+}
+
+void BleTransportBtstack::connParamUpdateOnMainThread(void *context)
+{
+    BleTransportBtstack *hub = (BleTransportBtstack *)context;
+    hub->_connParamUpdateQueued = false;
+    if (hub->_connectionHandle != HCI_CON_HANDLE_INVALID)
+    {
+        log_i("requesting connection parameter update: interval [%d, %d] * 1.25 ms",
+              hub->_connParamUpdateMinInterval, hub->_connParamUpdateMaxInterval);
+        gap_request_connection_parameter_update(
+            hub->_connectionHandle,
+            hub->_connParamUpdateMinInterval,
+            hub->_connParamUpdateMaxInterval,
+            0,     // latency - platform default (no slave latency)
+            100);  // supervision timeout - platform default (100 x 10 ms = 1 s)
+
+        // Log the currently negotiated interval and MTU (the update request
+        // itself is asynchronous and may be accepted or rejected by the hub).
+        uint16_t connInterval = gap_le_connection_interval(hub->_connectionHandle);
+        uint16_t connIntervalMs = (uint16_t)(((uint32_t)connInterval * 5u) / 4u);
+        uint16_t connIntervalMsFraction = (uint16_t)((((uint32_t)connInterval * 5u) % 4u) * 25u);
+        uint16_t mtu = 0;
+        gatt_client_get_mtu(hub->_connectionHandle, &mtu);
+        log_i("current (pre-update) connection interval: %u * 1.25 ms (%u.%02u ms), MTU: %u",
+              connInterval, connIntervalMs, connIntervalMsFraction, mtu);
+    }
+}
+
+int BleTransportBtstack::getMTU()
+{
+    if (_connectionHandle == HCI_CON_HANDLE_INVALID) return 23;
+    uint16_t mtu = 23;
+    gatt_client_get_mtu(_connectionHandle, &mtu);
+    return (int)mtu;
+}
+
+int BleTransportBtstack::getConnectionInterval()
+{
+    if (_connectionHandle == HCI_CON_HANDLE_INVALID) return 0;
+    return (int)gap_le_connection_interval(_connectionHandle);
 }
 
 LegoHubAddress BleTransportBtstack::getHubAddress()

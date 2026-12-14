@@ -69,6 +69,9 @@ public:
     bool isConnecting() override;
     bool isScanning() override;
     void writeCharacteristic(const uint8_t *data, uint16_t length) override;
+    void requestConnectionParameterUpdate(int minInterval, int maxInterval) override;
+    int getMTU() override;
+    int getConnectionInterval() override;
     LegoHubAddress getHubAddress() override;
 
     ~BleTransportNimble() override;

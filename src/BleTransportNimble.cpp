@@ -208,6 +208,52 @@ void BleTransportNimble::writeCharacteristic(const uint8_t *data, uint16_t lengt
     _pRemoteCharacteristic->writeValue(data, length, false);
 }
 
+void BleTransportNimble::requestConnectionParameterUpdate(int minInterval, int maxInterval)
+{
+    if (_pClient == nullptr || !_pClient->isConnected())
+    {
+        log_w("cannot request connection parameter update: client not connected");
+        return;
+    }
+    log_i("requesting connection parameter update: interval [%d, %d] * 1.25 ms",
+          minInterval, maxInterval);
+    // updateConnParams() sends an actual LL connection parameter update to the
+    // currently-connected hub (setConnectionParams() would only stage values for
+    // the *next* connection without affecting the live one). The request is
+    // asynchronous: the hub may accept or reject it, and NimBLE-Arduino does not
+    // expose a completion callback for a central-initiated update, so the final
+    // negotiated values cannot be logged here. After the negotiation settles,
+    // getConnInfo()/getConnectionInterval() report the new interval.
+    if (!_pClient->updateConnParams(
+            (uint16_t)minInterval, (uint16_t)maxInterval,
+            0,     // latency  - no slave latency
+            100))  // timeout  - 100 x 10 ms = 1 s
+    {
+        log_w("connection parameter update request failed");
+        return;
+    }
+
+    // These are the current (pre-update) values; the negotiated result is
+    // observable later via getConnectionInterval().
+    NimBLEConnInfo connInfo = _pClient->getConnInfo();
+    uint16_t actualInterval = connInfo.getConnInterval();
+    uint16_t mtu = _pClient->getMTU();
+    log_i("current (pre-update) connection interval: %u * 1.25 ms, MTU: %u",
+          actualInterval, mtu);
+}
+
+int BleTransportNimble::getMTU()
+{
+    if (_pClient == nullptr || !_pClient->isConnected()) return 23;
+    return (int)_pClient->getMTU();
+}
+
+int BleTransportNimble::getConnectionInterval()
+{
+    if (_pClient == nullptr || !_pClient->isConnected()) return 0;
+    return (int)_pClient->getConnInfo().getConnInterval();
+}
+
 LegoHubAddress BleTransportNimble::getHubAddress()
 {
     if (_pServerAddress == nullptr)

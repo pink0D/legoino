@@ -47,9 +47,12 @@ public:
 
   // hub related methods
   bool connectHub();
+  bool connectHub(int minInterval, int maxInterval);
   bool isConnected();
   bool isConnecting();
   bool isScanning();
+  int getBleMTU();
+  int getBleConnectionInterval();
   LegoHubAddress getHubAddress();
   HubType getHubType();
   std::string getHubName();

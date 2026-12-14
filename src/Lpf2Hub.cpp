@@ -1011,11 +1011,28 @@ void Lpf2Hub::deactivateHubPropertyUpdate(HubPropertyReference hubProperty)
  */
 bool Lpf2Hub::connectHub()
 {
+    return connectHub(0, 0);
+}
+
+/**
+ * @brief Connect to the HUB and request a specific BLE connection interval.
+ * @param [in] minInterval minimum connection interval in units of 1.25 ms
+ * @param [in] maxInterval maximum connection interval in units of 1.25 ms
+ */
+bool Lpf2Hub::connectHub(int minInterval, int maxInterval)
+{
     if (_transport == nullptr)
     {
         return false;
     }
-    return _transport->connect();
+    if (!_transport->connect())
+    {
+        return false;
+    }
+    if (minInterval>0 && maxInterval>0) {    
+        _transport->requestConnectionParameterUpdate(minInterval, maxInterval);
+    }
+    return true;
 }
 
 /**
@@ -1041,6 +1058,24 @@ bool Lpf2Hub::isConnected()
  */
 bool Lpf2Hub::isScanning() {
     return _transport != nullptr && _transport->isScanning();
+}
+
+/**
+ * @brief Retrieve the ATT MTU negotiated for this connection.
+ * @return ATT MTU in bytes (23 if not connected)
+ */
+int Lpf2Hub::getBleMTU()
+{
+    return _transport != nullptr ? _transport->getMTU() : 23;
+}
+
+/**
+ * @brief Retrieve the BLE connection interval negotiated for this connection.
+ * @return connection interval in units of 1.25 ms (0 if not connected)
+ */
+int Lpf2Hub::getBleConnectionInterval()
+{
+    return _transport != nullptr ? _transport->getConnectionInterval() : 0;
 }
 
 /**

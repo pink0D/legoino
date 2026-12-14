@@ -78,6 +78,9 @@ public:
     bool isConnecting() override;
     bool isScanning() override;
     void writeCharacteristic(const uint8_t *data, uint16_t length) override;
+    void requestConnectionParameterUpdate(int minInterval, int maxInterval) override;
+    int getMTU() override;
+    int getConnectionInterval() override;
     LegoHubAddress getHubAddress() override;
 
     // Accessors used by the static BTstack packet handlers.
@@ -88,6 +91,7 @@ public:
     // Event handlers invoked on the BTstack main thread from the static handlers.
     void handleAdvertisingReport(uint8_t *packet);
     void handleConnectionComplete(uint8_t *packet);
+    void handleConnectionUpdateComplete(uint8_t *packet);
     void handleDisconnection(uint8_t *packet);
     void handleGattClientPacket(uint8_t *packet);
 
@@ -97,6 +101,7 @@ private:
     static void writeOnMainThread(void *context);
     static void scanTimeout(btstack_timer_source_t *ts);
     static void settleTimerCallback(btstack_timer_source_t *ts);
+    static void connParamUpdateOnMainThread(void *context);
 
     void doBeginOnMainThread();
     void doScanTimeout();
@@ -135,6 +140,11 @@ private:
     // begin()/connect() has to be detected and skipped.
     bool _beginQueued = false;
     bool _connectQueued = false;
+    bool _connParamUpdateQueued = false;
+    uint16_t _connParamUpdateMinInterval = 0;
+    uint16_t _connParamUpdateMaxInterval = 0;
+
+    btstack_context_callback_registration_t _connParamUpdateRegistration = {0};
 
     struct PendingWrite
     {
