@@ -127,6 +127,16 @@ bool BleTransportNimble::connect()
         pClient = NimBLEDevice::getClientByPeerAddress(address);
         if (pClient)
         {
+            // Apply user's requested connection parameters before connecting.
+            // setConnectionParams() stages values for the next connect() call.
+            if (_connParamUpdateMinInterval > 0 && _connParamUpdateMaxInterval > 0)
+            {
+                log_i("applying connection parameters before connect: interval [%d, %d] * 1.25 ms",
+                      _connParamUpdateMinInterval, _connParamUpdateMaxInterval);
+                pClient->setConnectionParams(
+                    _connParamUpdateMinInterval, _connParamUpdateMaxInterval, 0, 100);
+            }
+
             if (!pClient->connect(address, false))
             {
                 log_e("reconnect failed");
@@ -154,6 +164,16 @@ bool BleTransportNimble::connect()
 
     if (!pClient->isConnected())
     {
+        // Apply user's requested connection parameters before connecting.
+        // setConnectionParams() stages values for the next connect() call.
+        if (_connParamUpdateMinInterval > 0 && _connParamUpdateMaxInterval > 0)
+        {
+            log_i("applying connection parameters before connect: interval [%d, %d] * 1.25 ms",
+                  _connParamUpdateMinInterval, _connParamUpdateMaxInterval);
+            pClient->setConnectionParams(
+                _connParamUpdateMinInterval, _connParamUpdateMaxInterval, 0, 100);
+        }
+
         if (!pClient->connect(address))
         {
             log_e("failed to connect");
@@ -210,36 +230,40 @@ void BleTransportNimble::writeCharacteristic(const uint8_t *data, uint16_t lengt
 
 void BleTransportNimble::requestConnectionParameterUpdate(int minInterval, int maxInterval)
 {
-    if (_pClient == nullptr || !_pClient->isConnected())
-    {
-        log_w("cannot request connection parameter update: client not connected");
-        return;
-    }
-    log_i("requesting connection parameter update: interval [%d, %d] * 1.25 ms",
-          minInterval, maxInterval);
-    // updateConnParams() sends an actual LL connection parameter update to the
-    // currently-connected hub (setConnectionParams() would only stage values for
-    // the *next* connection without affecting the live one). The request is
-    // asynchronous: the hub may accept or reject it, and NimBLE-Arduino does not
-    // expose a completion callback for a central-initiated update, so the final
-    // negotiated values cannot be logged here. After the negotiation settles,
-    // getConnInfo()/getConnectionInterval() report the new interval.
-    if (!_pClient->updateConnParams(
-            (uint16_t)minInterval, (uint16_t)maxInterval,
-            0,     // latency  - no slave latency
-            100))  // timeout  - 100 x 10 ms = 1 s
-    {
-        log_w("connection parameter update request failed");
-        return;
-    }
+    // Always store the parameters — they will be applied at connection time
+    // (setConnectionParams before connect) or via a live update if the hub
+    // is already connected.
+    _connParamUpdateMinInterval = (uint16_t)minInterval;
+    _connParamUpdateMaxInterval = (uint16_t)maxInterval;
 
-    // These are the current (pre-update) values; the negotiated result is
-    // observable later via getConnectionInterval().
-    NimBLEConnInfo connInfo = _pClient->getConnInfo();
-    uint16_t actualInterval = connInfo.getConnInterval();
-    uint16_t mtu = _pClient->getMTU();
-    log_i("current (pre-update) connection interval: %u * 1.25 ms, MTU: %u",
-          actualInterval, mtu);
+    if (_pClient != nullptr && _pClient->isConnected())
+    {
+        log_i("requesting connection parameter update: interval [%d, %d] * 1.25 ms",
+              minInterval, maxInterval);
+        // updateConnParams() sends an actual LL connection parameter update to the
+        // currently-connected hub (setConnectionParams() would only stage values for
+        // the *next* connection without affecting the live one). The request is
+        // asynchronous: the hub may accept or reject it, and NimBLE-Arduino does not
+        // expose a completion callback for a central-initiated update, so the final
+        // negotiated values cannot be logged here. After the negotiation settles,
+        // getConnInfo()/getConnectionInterval() report the new interval.
+        if (!_pClient->updateConnParams(
+                _connParamUpdateMinInterval, _connParamUpdateMaxInterval,
+                0,     // latency  - no slave latency
+                100))  // timeout  - 100 x 10 ms = 1 s
+        {
+            log_w("connection parameter update request failed");
+            return;
+        }
+
+        // These are the current (pre-update) values; the negotiated result is
+        // observable later via getConnectionInterval().
+        NimBLEConnInfo connInfo = _pClient->getConnInfo();
+        uint16_t actualInterval = connInfo.getConnInterval();
+        uint16_t mtu = _pClient->getMTU();
+        log_i("current (pre-update) connection interval: %u * 1.25 ms, MTU: %u",
+              actualInterval, mtu);
+    }
 }
 
 int BleTransportNimble::getMTU()

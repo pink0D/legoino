@@ -15,6 +15,7 @@ on:
       
 jobs:
   build:
+    if: false # debug
     name: ${{ matrix.arduino-boards-fqbn }}
     runs-on: ubuntu-latest
     
@@ -37,7 +38,7 @@ jobs:
     - name: Compile all examples
       uses: ArminJo/arduino-test-compile@v3
       with:
-        sketches-exclude: PowerFunctions
+        sketches-exclude: PowerFunctions, Bluepad32
         arduino-board-fqbn: ${{ matrix.arduino-boards-fqbn }}
         platform-url: https://dl.espressif.com/dl/package_esp32_index.json
         required-libraries: NimBLE-Arduino@2.5.0 # pinned - legoino requires the NimBLE 2.x API

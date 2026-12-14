@@ -514,6 +514,32 @@ void BleTransportBtstack::connectOnMainThread(void *context)
     hub->_state = STATE_W4_CONNECTION;
     btstack_run_loop_remove_timer(&hub->_scanTimer);
     hub->stopScanIfNobodyElseScans();
+
+    // Apply the user's requested connection interval BEFORE gap_connect() so
+    // the LE_CREATE_CONNECTION command carries the desired parameters.
+    // This is the pre-connection approach: the ESP32 central pushes the
+    // interval during establishment, unlike the post-connection L2CAP
+    // connection-parameter-update-request which LEGO hubs typically ignore.
+    if (hub->_connParamUpdateMinInterval > 0 && hub->_connParamUpdateMaxInterval > 0)
+    {
+        log_i("applying connection parameters before connect: interval [%d, %d] * 1.25 ms",
+              hub->_connParamUpdateMinInterval, hub->_connParamUpdateMaxInterval);
+        // The first two arguments (conn_scan_interval / conn_scan_window) are
+        // the scan used during connection initiation, not the LE scan for
+        // discovery. Use BTstack defaults: 60 ms / 30 ms (0.625 ms units).
+        // The last two arguments (min/max_ce_length) use BTstack defaults
+        // of 10 ms / 30 ms (0.625 ms units).
+        gap_set_connection_parameters(
+            0x0060,  // conn_scan_interval    60 ms  (in 0.625 ms)
+            0x0030,  // conn_scan_window      30 ms  (in 0.625 ms)
+            hub->_connParamUpdateMinInterval,  // conn_interval_min (1.25 ms)
+            hub->_connParamUpdateMaxInterval,  // conn_interval_max (1.25 ms)
+            0,       // latency              0     (no slave latency)
+            100,     // supervision_timeout  1000 ms (in 10 ms)
+            0x0010,  // min_ce_length        10 ms  (in 0.625 ms)
+            0x0030); // max_ce_length        30 ms  (in 0.625 ms)
+    }
+
     gap_connect(hub->_peerAddress, hub->_peerAddressType);
 }
 
@@ -920,18 +946,19 @@ void BleTransportBtstack::writeOnMainThread(void *context)
 
 void BleTransportBtstack::requestConnectionParameterUpdate(int minInterval, int maxInterval)
 {
-    if (_connectionHandle == HCI_CON_HANDLE_INVALID || _connParamUpdateQueued)
-    {
-        if (_connectionHandle == HCI_CON_HANDLE_INVALID)
-            log_w("cannot request connection parameter update: not connected");
-        return;
-    }
+    // Always store the parameters — they will be applied at connection time
+    // (gap_set_connection_parameters before gap_connect) or via a live update
+    // if the hub is already connected.
     _connParamUpdateMinInterval = (uint16_t)minInterval;
     _connParamUpdateMaxInterval = (uint16_t)maxInterval;
-    _connParamUpdateQueued = true;
-    _connParamUpdateRegistration.context = this;
-    _connParamUpdateRegistration.callback = &BleTransportBtstack::connParamUpdateOnMainThread;
-    btstack_run_loop_execute_on_main_thread(&_connParamUpdateRegistration);
+
+    if (_connectionHandle != HCI_CON_HANDLE_INVALID && !_connParamUpdateQueued)
+    {
+        _connParamUpdateQueued = true;
+        _connParamUpdateRegistration.context = this;
+        _connParamUpdateRegistration.callback = &BleTransportBtstack::connParamUpdateOnMainThread;
+        btstack_run_loop_execute_on_main_thread(&_connParamUpdateRegistration);
+    }
 }
 
 void BleTransportBtstack::connParamUpdateOnMainThread(void *context)

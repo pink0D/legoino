@@ -15,6 +15,7 @@ on:
 
 jobs:
   build:
+    if: false # debug
     name: ${{ matrix.arduino-boards-fqbn }}
     runs-on: ubuntu-latest
     

@@ -93,6 +93,11 @@ private:
     NimBLEAddress *_requestedBleAddress = nullptr;
 
     uint32_t _scanDuration = 10;
+
+    // Pending connection parameters (applied before connect() or via live
+    // update if already connected).
+    uint16_t _connParamUpdateMinInterval = 0;
+    uint16_t _connParamUpdateMaxInterval = 0;
 };
 
 #endif // ESP32 && LEGOINO_BLE_NIMBLE

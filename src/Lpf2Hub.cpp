@@ -1025,12 +1025,15 @@ bool Lpf2Hub::connectHub(int minInterval, int maxInterval)
     {
         return false;
     }
+    // Request the connection interval BEFORE connect() so the transport can
+    // apply it during connection establishment (pre-connection approach).
+    // If already connected, the transport will issue a live update instead.
+    if (minInterval > 0 && maxInterval > 0) {
+        _transport->requestConnectionParameterUpdate(minInterval, maxInterval);
+    }
     if (!_transport->connect())
     {
         return false;
-    }
-    if (minInterval>0 && maxInterval>0) {    
-        _transport->requestConnectionParameterUpdate(minInterval, maxInterval);
     }
     return true;
 }
