@@ -115,10 +115,9 @@ void task(void *ctx) {
             myHub.connectHub(6, 12);
             if (myHub.isConnected()) {
                 Serial.println("Connected to HUB");
-                delay(500); // wait while BLE interval gets updated
                 Serial.printf("Actual BLE connection parameters: MTU=%d bytes, interval=%d ms\n", 
                                         myHub.getBleMTU(), 
-                                        (uint16_t)(((uint32_t)myHub.getBleConnectionInterval() * 5u) / 4u));
+                                        myHub.getBleConnectionIntervalMillis());
 
             } else {
                 Serial.println("Failed to connect to HUB");

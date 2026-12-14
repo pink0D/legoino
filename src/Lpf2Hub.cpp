@@ -1082,6 +1082,14 @@ int Lpf2Hub::getBleConnectionInterval()
 }
 
 /**
+ * @brief Retrieve the BLE connection interval negotiated for this connection.
+ * @return connection interval in millis (0 if not connected)
+ */
+int Lpf2Hub::getBleConnectionIntervalMillis() {
+    return (((uint32_t)getBleConnectionInterval() * 5u) / 4u);
+}
+
+/**
  * @brief Retrieve the hub type
  * @return hub type 
  */

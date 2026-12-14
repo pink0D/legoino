@@ -53,6 +53,7 @@ public:
   bool isScanning();
   int getBleMTU();
   int getBleConnectionInterval();
+  int getBleConnectionIntervalMillis();
   LegoHubAddress getHubAddress();
   HubType getHubType();
   std::string getHubName();
