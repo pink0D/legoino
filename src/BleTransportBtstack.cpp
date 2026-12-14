@@ -278,6 +278,17 @@ void BleTransportBtstack::begin(Lpf2Hub *hub, const std::string &requestedAddres
         return;
     }
 
+    // The scan will start asynchronously on the main thread. Report the
+    // connection attempt immediately so isConnecting() is already true when
+    // init() returns (NimBLE's blocking scan has the same observable effect).
+    _state = STATE_SCANNING;
+    if (_hub)
+    {
+        _hub->_isConnected = false;
+        _hub->_isConnecting = true;
+        _hub->_hubType = HubType::UNKNOWNHUB;
+    }
+
     if (_beginQueued)
     {
         // A begin() is already waiting on the BTstack main thread. Queueing the
@@ -334,7 +345,11 @@ void BleTransportBtstack::doBeginOnMainThread()
     if (_hub)
     {
         _hub->_isConnected = false;
-        _hub->_isConnecting = false;
+        // The scan is now in progress, so report "connecting" immediately.
+        // On NimBLE, begin() blocks until the scan completes, so the sketch
+        // sees isConnecting() == true right after init(). Mirror that here so
+        // the same sketch code works on both backends.
+        _hub->_isConnecting = true;
         _hub->_hubType = HubType::UNKNOWNHUB;
     }
 
@@ -361,6 +376,8 @@ void BleTransportBtstack::doScanTimeout()
     {
         stopScanIfNobodyElseScans();
         _state = STATE_IDLE;
+        // Scan completed without finding a hub — the connection attempt failed.
+        if (_hub) _hub->_isConnecting = false;
         log_d("scan timeout, no hub found");
     }
     else if (_state == STATE_HUB_FOUND)
@@ -370,6 +387,36 @@ void BleTransportBtstack::doScanTimeout()
         stopScanIfNobodyElseScans();
         btstack_run_loop_remove_timer(&_scanTimer);
     }
+}
+
+void BleTransportBtstack::settleTimerCallback(btstack_timer_source_t *ts)
+{
+    ((BleTransportBtstack *)btstack_run_loop_get_timer_context(ts))->doSettleTimer();
+}
+
+void BleTransportBtstack::doSettleTimer()
+{
+    if (_state != STATE_W4_CONNECTION_SETTLE) return;
+
+    _state = STATE_READY;
+    if (_hub)
+    {
+        _hub->_isConnected = true;
+        _hub->_isConnecting = false;
+    }
+
+    // The ATT MTU is only valid after the first GATT query has completed
+    // (auto-negotiated before service discovery), and the connection
+    // interval has been settled by the controller at this point.
+    uint16_t mtu = 0;
+    gatt_client_get_mtu(_connectionHandle, &mtu);
+    // gap_le_connection_interval() returns the negotiated interval in
+    // units of 1.25 ms; convert it to milliseconds for the log.
+    uint16_t connInterval = gap_le_connection_interval(_connectionHandle);
+    uint16_t connIntervalMs = (uint16_t)(((uint32_t)connInterval * 5u) / 4u);
+    uint16_t connIntervalMsFraction = (uint16_t)((((uint32_t)connInterval * 5u) % 4u) * 25u);
+    log_i("LEGO hub ready (handle 0x%04x): ATT MTU=%u, conn interval=%u.%02u ms",
+          _connectionHandle, mtu, connIntervalMs, connIntervalMsFraction);
 }
 
 // gap_start_scan()/gap_stop_scan() control the one and only LE scanner of the
@@ -400,10 +447,31 @@ bool BleTransportBtstack::connect(int timeoutMillis)
         _state == STATE_W4_CONNECTION ||
         _state == STATE_W4_SERVICE_RESULT ||
         _state == STATE_W4_CHARACTERISTIC_RESULT ||
-        _state == STATE_W4_ENABLE_NOTIFICATIONS)
+        _state == STATE_W4_ENABLE_NOTIFICATIONS ||
+        _state == STATE_W4_CONNECTION_SETTLE)
     {
         return true;
     }
+    // On NimBLE, begin() blocks inside the scan; by the time connect() is
+    // called the hub has already been found. On BTstack, begin() returns
+    // immediately and the scan runs asynchronously on the main thread.
+    // Block here until the scan finds the hub or the scan duration expires
+    // so that callers can use the same init()+connectHub() pattern on both
+    // backends. The scan phase timeout is the scan duration itself;
+    // `timeoutMillis` applies only to the BLE connection establishment that
+    // follows.
+    if (_state == STATE_SCANNING)
+    {
+        int scanTimeout = _scanDurationSec * 1000;
+        int elapsed = 0;
+        while (_state == STATE_SCANNING && elapsed < scanTimeout)
+        {
+            elapsed += 100;
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+        if (_state != STATE_HUB_FOUND) return false;
+    }
+
     if (_state != STATE_HUB_FOUND) return false;
     if (_connectQueued) return true;
 
@@ -630,6 +698,7 @@ void BleTransportBtstack::handleDisconnection(uint8_t *packet)
     (void)packet;
     // The listener refers to this connection, it must not be left registered.
     gatt_client_stop_listening_for_characteristic_value_updates(&_notificationListener);
+    btstack_run_loop_remove_timer(&_settleTimer);
     _connectionHandle = HCI_CON_HANDLE_INVALID;
     _haveService = false;
     _haveCharacteristic = false;
@@ -658,6 +727,7 @@ void BleTransportBtstack::failConnection(const char *reason, uint8_t status)
     if (_connectionHandle != HCI_CON_HANDLE_INVALID)
     {
         gatt_client_stop_listening_for_characteristic_value_updates(&_notificationListener);
+        btstack_run_loop_remove_timer(&_settleTimer);
         gap_disconnect(_connectionHandle);
         _connectionHandle = HCI_CON_HANDLE_INVALID;
     }
@@ -737,25 +807,19 @@ void BleTransportBtstack::handleQueryComplete(uint8_t *packet, uint8_t status)
     case STATE_W4_ENABLE_NOTIFICATIONS:
         if (status == ATT_ERROR_SUCCESS)
         {
-            _state = STATE_READY;
-            if (_hub)
-            {
-                _hub->_isConnected = true;
-                _hub->_isConnecting = false;
-            }
-
-            // The ATT MTU is only valid after the first GATT query has completed
-            // (auto-negotiated before service discovery), and the connection
-            // interval has been settled by the controller at this point.
-            uint16_t mtu = 0;
-            gatt_client_get_mtu(_connectionHandle, &mtu);
-            // gap_le_connection_interval() returns the negotiated interval in
-            // units of 1.25 ms; convert it to milliseconds for the log.
-            uint16_t connInterval = gap_le_connection_interval(_connectionHandle);
-            uint16_t connIntervalMs = (uint16_t)(((uint32_t)connInterval * 5u) / 4u);
-            uint16_t connIntervalMsFraction = (uint16_t)((((uint32_t)connInterval * 5u) % 4u) * 25u);
-            log_i("LEGO hub ready (handle 0x%04x): ATT MTU=%u, conn interval=%u.%02u ms",
-                  _connectionHandle, mtu, connIntervalMs, connIntervalMsFraction);
+            // Notifications are enabled, but the hub needs a short time to push
+            // its initial notifications (HUB_ATTACHED_IO for every port). Only
+            // report the hub as connected after those have been delivered and
+            // processed, otherwise getPortForDeviceType() still returns 255 and
+            // the first setLedColor() would target a non-existent port.
+            _state = STATE_W4_CONNECTION_SETTLE;
+            log_i("notifications enabled, waiting %u ms for initial hub data",
+                  LEGOINO_BTSTACK_CONNECT_SETTLE_MS);
+            btstack_run_loop_remove_timer(&_settleTimer);
+            btstack_run_loop_set_timer_context(&_settleTimer, this);
+            btstack_run_loop_set_timer_handler(&_settleTimer, &BleTransportBtstack::settleTimerCallback);
+            btstack_run_loop_set_timer(&_settleTimer, LEGOINO_BTSTACK_CONNECT_SETTLE_MS);
+            btstack_run_loop_add_timer(&_settleTimer);
         }
         else
         {
@@ -819,7 +883,8 @@ void BleTransportBtstack::writeOnMainThread(void *context)
         return;
     }
 
-    if (hub->_state == STATE_READY && hub->_connectionHandle != HCI_CON_HANDLE_INVALID)
+    if ((hub->_state == STATE_READY || hub->_state == STATE_W4_CONNECTION_SETTLE) &&
+        hub->_connectionHandle != HCI_CON_HANDLE_INVALID)
     {
         uint16_t mtu = 23;  // ATT default payload before MTU negotiation
         gatt_client_get_mtu(hub->_connectionHandle, &mtu);
@@ -873,6 +938,7 @@ BleTransportBtstack::~BleTransportBtstack()
     // BTstack callback of this transport.
     gatt_client_stop_listening_for_characteristic_value_updates(&_notificationListener);
     btstack_run_loop_remove_timer(&_scanTimer);
+    btstack_run_loop_remove_timer(&_settleTimer);
 
     if (_writeMutex != nullptr)
     {

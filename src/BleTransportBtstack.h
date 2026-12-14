@@ -30,6 +30,14 @@
 #define LEGOINO_BTSTACK_WRITE_SLOTS 8
 #endif
 
+// How long to keep processing the hub's initial notifications (port
+// attachments, etc.) after the CCCD write before declaring the connection
+// ready. Without this, isConnected() can return true before the port mapping
+// is known and the first setLedColor() would target port 255.
+#ifndef LEGOINO_BTSTACK_CONNECT_SETTLE_MS
+#define LEGOINO_BTSTACK_CONNECT_SETTLE_MS 500
+#endif
+
 class Lpf2Hub;
 
 // BTstack BLE transport (central role) for the LEGO Wireless Protocol.
@@ -51,6 +59,7 @@ public:
         STATE_W4_SERVICE_RESULT,         // primary service discovery in flight
         STATE_W4_CHARACTERISTIC_RESULT,  // characteristic discovery in flight
         STATE_W4_ENABLE_NOTIFICATIONS,   // CCCD write in flight
+        STATE_W4_CONNECTION_SETTLE,      // waiting for the hub's initial notifications
         STATE_READY
     };
 
@@ -87,9 +96,11 @@ private:
     static void connectOnMainThread(void *context);
     static void writeOnMainThread(void *context);
     static void scanTimeout(btstack_timer_source_t *ts);
+    static void settleTimerCallback(btstack_timer_source_t *ts);
 
     void doBeginOnMainThread();
     void doScanTimeout();
+    void doSettleTimer();
     void stopScanIfNobodyElseScans();
     void failConnection(const char *reason, uint8_t status);
     void handleQueryComplete(uint8_t *packet, uint8_t status);
@@ -116,6 +127,7 @@ private:
     btstack_context_callback_registration_t _beginCallbackRegistration = {0};
     btstack_context_callback_registration_t _connectCallbackRegistration = {0};
     btstack_timer_source_t _scanTimer = {0};
+    btstack_timer_source_t _settleTimer = {0};
 
     // btstack_run_loop_execute_on_main_thread() links the registration struct
     // into a list without checking whether it is already queued. Queueing the

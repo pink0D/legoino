@@ -93,9 +93,9 @@ void task(void *ctx) {
         if (myHub.isConnecting()) {
             myHub.connectHub();
             if (myHub.isConnected()) {
-            Serial.println("Connected to HUB");
+                Serial.println("Connected to HUB");
             } else {
-            Serial.println("Failed to connect to HUB");
+                Serial.println("Failed to connect to HUB");
             }
         }
 
