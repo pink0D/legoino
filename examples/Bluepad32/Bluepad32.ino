@@ -18,8 +18,8 @@ legoino + BTstack + Bluepad32 implementation limits the way how the gamepad and 
 3. Next, click PS / XBox button on the gamepad so the ESP32 starts searching for the hub
 4. Once connected, steering calibration is started
 5. Use sticks to control motors attached to the hub: 
-   - right for steering (port A)
-   - left stick for driving (combined ports B + C)
+   - left stick for driving (combined ports A + B)
+   - right for steering (port D)
 6. Press and hold the hub's button for 1 second to disconnect from ESP32
 
 This example assumes the hub is a CONTROL+ Technic Hub (88012) and the attached motors are Technic Large Motors (88013)
@@ -45,7 +45,6 @@ bool canConnect = false;
 unsigned long buttonTimePressed = 0;
 
 Lpf2Hub myHub;
-byte portD = (byte)ControlPlusHubPort::D;
 
 int controllerStickDeadzoneLow = 50; 
 int controllerStickDeadzoneHigh = 500;
@@ -53,7 +52,18 @@ int controllerStickDeadzoneHigh = 500;
 std::atomic<float> input_steer{0};
 std::atomic<float> input_speed{0};
 
-void updateMotors() {
+byte portA = (byte)ControlPlusHubPort::A;
+byte portB = (byte)ControlPlusHubPort::B;
+
+
+byte portD = (byte)ControlPlusHubPort::D;
+
+
+void setupHub() {
+
+}
+
+void updateHub() {
 
     // the real limit is the hub's ability to process commands on time
     // Technic hub can process only ~20 bytes of data per 15ms transmission interval
@@ -166,13 +176,16 @@ void hubControlTask(void *ctx) {
 
 
         buttonTimePressed = 0;
-        myHub.activateHubPropertyUpdate(HubPropertyReference::BUTTON, hubPropertyChangeCallback);
 
-        // wait before first commands
-        delay(500);
+        myHub.activateHubPropertyUpdate(HubPropertyReference::BUTTON, hubPropertyChangeCallback);
 
         // send motor commands with 0x10 flag (no feedback to save hub's limited transmission bandwith)
         myHub.setRequestCommandFeedback(false);
+
+        setupHub();
+
+        // wait before first commands
+        delay(500);
 
         TickType_t xLastWakeTime = xTaskGetTickCount();
         const TickType_t xPeriod = pdMS_TO_TICKS( myHub.getBleConnectionIntervalMillis() );
@@ -183,7 +196,7 @@ void hubControlTask(void *ctx) {
             // send commands using interval that was negotiated with the hub during connect
             vTaskDelayUntil( &xLastWakeTime, xPeriod );
 
-            updateMotors();
+            updateHub();
 
             if (buttonTimePressed > 0) {
                 if (millis() - buttonTimePressed > 1000) {
