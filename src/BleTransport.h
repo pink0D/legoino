@@ -50,6 +50,10 @@ public:
     // copied immediately; the caller may release its buffer on return.
     virtual void writeCharacteristic(const uint8_t *data, uint16_t length) = 0;
 
+    // Gracefully disconnect the underlying BLE connection. After this call
+    // the transport is in an idle state; connect() can be called again.
+    virtual void disconnect() = 0;
+
     // Request a BLE connection parameter update.
     // minInterval / maxInterval are in units of 1.25 ms (BLE spec units).
     // Latency and supervision timeout are left at platform defaults.

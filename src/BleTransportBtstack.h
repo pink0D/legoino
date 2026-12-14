@@ -78,6 +78,7 @@ public:
     bool isConnecting() override;
     bool isScanning() override;
     void writeCharacteristic(const uint8_t *data, uint16_t length) override;
+    void disconnect() override;
     void requestConnectionParameterUpdate(int minInterval, int maxInterval) override;
     int getMTU() override;
     int getConnectionInterval() override;
@@ -101,6 +102,7 @@ private:
     static void scanTimeout(btstack_timer_source_t *ts);
     static void settleTimerCallback(btstack_timer_source_t *ts);
     static void connParamUpdateOnMainThread(void *context);
+    static void disconnectOnMainThread(void *context);
 
     void doBeginOnMainThread();
     void doScanTimeout();
@@ -144,6 +146,10 @@ private:
     uint16_t _connParamUpdateMaxInterval = 0;
 
     btstack_context_callback_registration_t _connParamUpdateRegistration = {0};
+
+    // Disconnect queuing (mirrors the same pattern as _beginQueued / _connectQueued).
+    bool _disconnectQueued = false;
+    btstack_context_callback_registration_t _disconnectRegistration = {0};
 
     struct PendingWrite
     {

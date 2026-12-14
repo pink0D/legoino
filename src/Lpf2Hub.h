@@ -48,6 +48,7 @@ public:
   // hub related methods
   bool connectHub();
   bool connectHub(int minInterval, int maxInterval);
+  void disconnectHub();
   bool isConnected();
   bool isConnecting();
   bool isScanning();

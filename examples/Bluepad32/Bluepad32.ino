@@ -27,16 +27,42 @@ See the other examples to understand how to use them in your sketch
 
 */
 
+// TODO
+
+// Virtual Port
+// steering calibration
+// disconnect on button click
+
 #include <Bluepad32.h>
 
 // include legoino header after Bluepad32 so library detection can find BTstack
 #include <Lpf2Hub.h> 
+
+#include <atomic>
 
 ControllerPtr gamepad = nullptr;
 bool canConnect = false;
 
 Lpf2Hub myHub;
 byte portD = (byte)ControlPlusHubPort::D;
+
+int controllerStickDeadzoneLow = 50; 
+int controllerStickDeadzoneHigh = 500;
+
+std::atomic<float> input_steer = 0;
+std::atomic<float> input_speed = 0;
+
+float normalizeStickInput(int input) {
+
+    if (abs(input) < controllerStickDeadzoneLow)
+        return 0;
+
+    float sign = input > 0 ? 1.0 : -1.0;
+    if (abs(input) > controllerStickDeadzoneHigh)
+        return sign;
+
+    return ((float)input) / 512.0;
+}
 
 void onConnectedController(ControllerPtr ctl) {
     bool foundEmptySlot = false;
@@ -69,6 +95,9 @@ void onDisconnectedController(ControllerPtr ctl) {
 
 void processGamepad(ControllerPtr gamepad) {
 
+    input_speed.store(-normalizeStickInput(gamepad->axisY()));
+    input_steer.store(normalizeStickInput(gamepad->axisRX()));
+
     static bool savedButtonState = false;
     bool buttonState = gamepad->miscSystem();
 
@@ -77,10 +106,13 @@ void processGamepad(ControllerPtr gamepad) {
 
         if (myHub.isConnected()) {
             
-            Serial.println("Shutting down HUB");
-            myHub.shutDownHub();
+            Serial.println("Disconnecting HUB");
+            myHub.disconnectHub();
+            
+            //gamepad->disconnect();
+            //gamepad = nullptr;
 
-            canConnect = false; // wait until next hub search is started intentionally
+            canConnect = false; // next hub search is started intentionally
 
         } else if (canConnect == false) {
             
@@ -93,7 +125,7 @@ void processGamepad(ControllerPtr gamepad) {
     savedButtonState = buttonState;
 }
 
-void task(void *ctx) {
+void hubControlTask(void *ctx) {
 
     while (1) {
 
@@ -160,7 +192,7 @@ void setup() {
 
   Serial.println("Bluepad32 setup finished");
 
-  xTaskCreate( task, "ControlTask", 8*1024, NULL, 0, NULL);
+  xTaskCreate( hubControlTask, "hubControlTask", 8*1024, NULL, 0, NULL);
 }
 
 void loop() {

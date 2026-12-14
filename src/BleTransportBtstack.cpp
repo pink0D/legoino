@@ -994,6 +994,43 @@ void BleTransportBtstack::connParamUpdateOnMainThread(void *context)
     }
 }
 
+void BleTransportBtstack::disconnect()
+{
+    if (_connectionHandle == HCI_CON_HANDLE_INVALID || _disconnectQueued)
+    {
+        if (_connectionHandle == HCI_CON_HANDLE_INVALID)
+            log_d("cannot disconnect: not connected");
+        return;
+    }
+    _disconnectQueued = true;
+    _disconnectRegistration.context = this;
+    _disconnectRegistration.callback = &BleTransportBtstack::disconnectOnMainThread;
+    btstack_run_loop_execute_on_main_thread(&_disconnectRegistration);
+}
+
+void BleTransportBtstack::disconnectOnMainThread(void *context)
+{
+    BleTransportBtstack *hub = (BleTransportBtstack *)context;
+    hub->_disconnectQueued = false;
+    if (hub->_connectionHandle == HCI_CON_HANDLE_INVALID) return;
+
+    // Stop the notification listener before tearing down the connection — it
+    // refers to this specific connection handle.
+    gatt_client_stop_listening_for_characteristic_value_updates(&hub->_notificationListener);
+    btstack_run_loop_remove_timer(&hub->_settleTimer);
+    gap_disconnect(hub->_connectionHandle);
+    hub->_connectionHandle = HCI_CON_HANDLE_INVALID;
+    hub->_haveService = false;
+    hub->_haveCharacteristic = false;
+    hub->_state = BleTransportBtstack::STATE_IDLE;
+    if (hub->_hub)
+    {
+        hub->_hub->_isConnected = false;
+        hub->_hub->_isConnecting = false;
+    }
+    log_d("disconnect requested");
+}
+
 int BleTransportBtstack::getMTU()
 {
     if (_connectionHandle == HCI_CON_HANDLE_INVALID) return 23;

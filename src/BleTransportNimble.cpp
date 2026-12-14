@@ -228,6 +228,19 @@ void BleTransportNimble::writeCharacteristic(const uint8_t *data, uint16_t lengt
     _pRemoteCharacteristic->writeValue(data, length, false);
 }
 
+void BleTransportNimble::disconnect()
+{
+    if (_pClient == nullptr || !_pClient->isConnected())
+    {
+        return;
+    }
+    // NimBLEClient::disconnect() terminates the underlying BLE connection.
+    // The onDisconnect callback (BleTransportNimbleClientCallbacks) will fire
+    // and update _hub->_isConnected / _hub->_isConnecting.
+    _pClient->disconnect();
+    log_d("disconnect requested");
+}
+
 void BleTransportNimble::requestConnectionParameterUpdate(int minInterval, int maxInterval)
 {
     // Always store the parameters — they will be applied at connection time

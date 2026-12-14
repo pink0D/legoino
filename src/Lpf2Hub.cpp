@@ -1039,6 +1039,23 @@ bool Lpf2Hub::connectHub(int minInterval, int maxInterval)
 }
 
 /**
+ * @brief Gracefully disconnect from the hub. Clears the connection state, so
+ * isConnected() and isConnecting() return false immediately. The transport
+ * returns to idle and is ready for a subsequent init() + connectHub() cycle.
+ * Safe to call when not connected (no-op).
+ */
+void Lpf2Hub::disconnectHub()
+{
+    if (_transport == nullptr)
+    {
+        return;
+    }
+    _transport->disconnect();
+    _isConnected = false;
+    _isConnecting = false;
+}
+
+/**
  * @brief Retrieve the connection state. The BLE client (ESP32) has found a service with the desired UUID (HUB)
  * If this state is available, you can try to connect to the Hub
  */
