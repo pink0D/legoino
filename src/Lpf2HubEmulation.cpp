@@ -243,6 +243,11 @@ void Lpf2HubEmulation::attachDevice(byte port, DeviceType deviceType)
   payload.append(versionInformation); //version numbers
   writeValue(MessageType::HUB_ATTACHED_IO, payload);
 
+  if (numberOfConnectedDevices >= (int)(sizeof(connectedDevices) / sizeof(connectedDevices[0])))
+  {
+    log_w("device list full, cannot attach port %x", port);
+    return;
+  }
   Device newDevice = {port, (byte)deviceType};
   connectedDevices[numberOfConnectedDevices] = newDevice;
   numberOfConnectedDevices++;
@@ -269,7 +274,10 @@ void Lpf2HubEmulation::detachDevice(byte port)
       hasReachedRemovedIndex = true;
     }
   }
-  numberOfConnectedDevices--;
+  if (hasReachedRemovedIndex && numberOfConnectedDevices > 0)
+  {
+    numberOfConnectedDevices--;
+  }
 }
 
 /**

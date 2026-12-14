@@ -39,6 +39,16 @@ void Lpf2Hub::WriteValue(byte command[], int size)
  */
 void Lpf2Hub::registerPortDevice(byte portNumber, byte deviceType)
 {
+    // Guard against overflow: connectedDevices[] is sized for the largest hub.
+    // Without this check a hub that reports more attachments (or repeated
+    // attachments across reconnect cycles) would write past the array into the
+    // adjacent members (numberOfConnectedDevices, then _transport), corrupting
+    // the BLE transport pointer and producing "BLE transport not initialized".
+    if (numberOfConnectedDevices >= (int)(sizeof(connectedDevices) / sizeof(connectedDevices[0])))
+    {
+        log_w("device list full, cannot register port %x", portNumber);
+        return;
+    }
     log_d("port: %x, device type: %x", portNumber, deviceType);
     Device newDevice = {portNumber, deviceType, nullptr};
     connectedDevices[numberOfConnectedDevices] = newDevice;
@@ -67,7 +77,10 @@ void Lpf2Hub::deregisterPortDevice(byte portNumber)
             hasReachedRemovedIndex = true;
         }
     }
-    if (numberOfConnectedDevices > 0)
+    // Only decrement when the port was actually removed; otherwise a stale or
+    // duplicate DETACHED_IO would shrink the list below the number of entries
+    // actually stored in connectedDevices[].
+    if (hasReachedRemovedIndex && numberOfConnectedDevices > 0)
     {
         numberOfConnectedDevices--;
     }
@@ -718,6 +731,12 @@ void Lpf2Hub::init()
     _isConnected = false;
     _isConnecting = false;
     _hubType = HubType::UNKNOWNHUB;
+
+    // When a hub disconnects it does not send DETACHED_IO – the link just drops.
+    // Without this reset the port attachment list would keep growing across
+    // reconnect cycles until connectedDevices[] overflows into the transport
+    // pointer (causing "BLE transport not initialized").
+    numberOfConnectedDevices = 0;
 
     if (_transport == nullptr)
     {
