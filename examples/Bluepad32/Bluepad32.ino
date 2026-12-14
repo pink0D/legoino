@@ -68,10 +68,29 @@ void onDisconnectedController(ControllerPtr ctl) {
 }
 
 void processGamepad(ControllerPtr gamepad) {
-    if (gamepad->miscSystem()) {
-        Serial.println("Starting HUB search");
-        canConnect = true;
+
+    static bool savedButtonState = false;
+    bool buttonState = gamepad->miscSystem();
+
+    // handle only one button click
+    if (buttonState && !savedButtonState) {
+
+        if (myHub.isConnected()) {
+            
+            Serial.println("Shutting down HUB");
+            myHub.shutDownHub();
+
+            canConnect = false; // wait until next hub search is started intentionally
+
+        } else if (canConnect == false) {
+            
+            Serial.println("Starting HUB search");
+            
+            canConnect = true;
+        }
     }
+
+    savedButtonState = buttonState;
 }
 
 void task(void *ctx) {

@@ -278,9 +278,10 @@ void BleTransportBtstack::begin(Lpf2Hub *hub, const std::string &requestedAddres
         return;
     }
 
-    // The scan will start asynchronously on the main thread. Report the
-    // connection attempt immediately so isConnecting() is already true when
-    // init() returns (NimBLE's blocking scan has the same observable effect).
+    // Set state synchronously so isConnecting() reports true right away.
+    // The actual scan start (gap_start_scan) is queued on the BTstack main
+    // thread and fires when the run loop is pumped; we block below until the
+    // scan completes, mirroring NimBLE's blocking _pScan->start().
     _state = STATE_SCANNING;
     if (_hub)
     {
@@ -289,18 +290,25 @@ void BleTransportBtstack::begin(Lpf2Hub *hub, const std::string &requestedAddres
         _hub->_hubType = HubType::UNKNOWNHUB;
     }
 
-    if (_beginQueued)
+    if (!_beginQueued)
     {
-        // A begin() is already waiting on the BTstack main thread. Queueing the
-        // same registration a second time would link it into the run loop list
-        // twice and make the list self-referential.
-        return;
+        _beginQueued = true;
+        _beginCallbackRegistration.context = this;
+        _beginCallbackRegistration.callback = &BleTransportBtstack::beginOnMainThread;
+        btstack_run_loop_execute_on_main_thread(&_beginCallbackRegistration);
     }
 
-    _beginQueued = true;
-    _beginCallbackRegistration.context = this;
-    _beginCallbackRegistration.callback = &BleTransportBtstack::beginOnMainThread;
-    btstack_run_loop_execute_on_main_thread(&_beginCallbackRegistration);
+    // On NimBLE, _pScan->start() blocks until the scan completes. Mirror that
+    // here so isConnecting() reflects the real scan outcome right after
+    // init() returns. The BTstack run loop is pumped by the sketch on another
+    // task (BP32.update() in loop()) while we wait here.
+    int scanTimeout = _scanDurationSec * 1000;
+    int elapsed = 0;
+    while (_state == STATE_SCANNING && elapsed < scanTimeout)
+    {
+        elapsed += 100;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
 }
 
 void BleTransportBtstack::beginOnMainThread(void *context)
@@ -452,14 +460,13 @@ bool BleTransportBtstack::connect(int timeoutMillis)
     {
         return true;
     }
-    // On NimBLE, begin() blocks inside the scan; by the time connect() is
-    // called the hub has already been found. On BTstack, begin() returns
-    // immediately and the scan runs asynchronously on the main thread.
-    // Block here until the scan finds the hub or the scan duration expires
-    // so that callers can use the same init()+connectHub() pattern on both
-    // backends. The scan phase timeout is the scan duration itself;
-    // `timeoutMillis` applies only to the BLE connection establishment that
-    // follows.
+    // On both backends begin() now blocks inside the scan, so by the time
+    // connect() is called the hub has normally already been found. The scan
+    // phase block below is only a safety net for the rare case where begin()'s
+    // local timeout expires a moment before the BTstack scan timer fires and
+    // the state is still STATE_SCANNING. The scan phase timeout is the scan
+    // duration itself; `timeoutMillis` applies only to the BLE connection
+    // establishment that follows.
     if (_state == STATE_SCANNING)
     {
         int scanTimeout = _scanDurationSec * 1000;
@@ -594,7 +601,7 @@ void BleTransportBtstack::handleAdvertisingReport(uint8_t *packet)
               _state,
               (unsigned int)adTypeMask);
     } else if ((adReportCount % 100) == 0) {
-        log_d("ad #%u heartbeat (non-LEGO): last=%02x:%02x:%02x:%02x:%02x:%02x, state=%d",
+        log_v("ad #%u heartbeat (non-LEGO): last=%02x:%02x:%02x:%02x:%02x:%02x, state=%d",
               adReportCount,
               address[5], address[4], address[3], address[2], address[1], address[0],
               _state);
