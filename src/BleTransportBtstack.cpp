@@ -176,13 +176,6 @@ static void dispatchConnectionComplete(uint8_t *packet)
           peerAddress[2], peerAddress[1], peerAddress[0]);
 }
 
-static void dispatchConnectionUpdateComplete(uint8_t *packet)
-{
-    hci_con_handle_t handle = gap_subevent_le_connection_update_complete_get_connection_handle(packet);
-    BleTransportBtstack *hub = findHubByConnectionHandle(handle);
-    if (hub) hub->handleConnectionUpdateComplete(packet);
-}
-
 static void legoino_hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
 {
     (void)channel;
@@ -209,10 +202,6 @@ static void legoino_hci_packet_handler(uint8_t packet_type, uint16_t channel, ui
         if (subevent == GAP_SUBEVENT_LE_CONNECTION_COMPLETE)
         {
             dispatchConnectionComplete(packet);
-        }
-        else if (subevent == GAP_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE)
-        {
-            dispatchConnectionUpdateComplete(packet);
         }
         break;
     }
@@ -714,23 +703,6 @@ void BleTransportBtstack::handleConnectionComplete(uint8_t *packet)
         &legoino_gatt_client_packet_handler, _connectionHandle, LPF2_SERVICE_UUID);
 }
 
-void BleTransportBtstack::handleConnectionUpdateComplete(uint8_t *packet)
-{
-    uint8_t status = gap_subevent_le_connection_update_complete_get_status(packet);
-    if (status != ERROR_CODE_SUCCESS)
-    {
-        log_w("connection parameter update rejected (status 0x%02x)", status);
-        return;
-    }
-
-    uint16_t connInterval = gap_subevent_le_connection_update_complete_get_connection_interval(packet);
-    uint16_t latency       = gap_subevent_le_connection_update_complete_get_conn_latency(packet);
-    uint16_t timeout       = gap_subevent_le_connection_update_complete_get_supervision_timeout(packet);
-    uint16_t connIntervalMs = (uint16_t)(((uint32_t)connInterval * 5u) / 4u);
-    uint16_t connIntervalMsFraction = (uint16_t)((((uint32_t)connInterval * 5u) % 4u) * 25u);
-    log_i("connection parameter update accepted: interval=%u * 1.25 ms (%u.%02u ms), latency=%u, timeout=%u * 10 ms",
-          connInterval, connIntervalMs, connIntervalMsFraction, latency, timeout);
-}
 
 void BleTransportBtstack::handleDisconnection(uint8_t *packet)
 {
@@ -970,15 +942,21 @@ void BleTransportBtstack::connParamUpdateOnMainThread(void *context)
     {
         log_i("requesting connection parameter update: interval [%d, %d] * 1.25 ms",
               hub->_connParamUpdateMinInterval, hub->_connParamUpdateMaxInterval);
-        gap_request_connection_parameter_update(
+        int err = gap_request_connection_parameter_update(
             hub->_connectionHandle,
             hub->_connParamUpdateMinInterval,
             hub->_connParamUpdateMaxInterval,
             0,     // latency - platform default (no slave latency)
             100);  // supervision timeout - platform default (100 x 10 ms = 1 s)
+        if (err != ERROR_CODE_SUCCESS)
+        {
+            log_w("connection parameter update request failed (0x%02x)", err);
+        }
 
-        // Log the currently negotiated interval and MTU (the update request
-        // itself is asynchronous and may be accepted or rejected by the hub).
+        // The request is asynchronous and BTstack does not emit a completion
+        // event for the negotiated result in this version, so the values below
+        // are the current (pre-update) ones. The new interval is observable
+        // later via getConnectionInterval()/gap_le_connection_interval().
         uint16_t connInterval = gap_le_connection_interval(hub->_connectionHandle);
         uint16_t connIntervalMs = (uint16_t)(((uint32_t)connInterval * 5u) / 4u);
         uint16_t connIntervalMsFraction = (uint16_t)((((uint32_t)connInterval * 5u) % 4u) * 25u);

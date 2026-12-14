@@ -91,7 +91,6 @@ public:
     // Event handlers invoked on the BTstack main thread from the static handlers.
     void handleAdvertisingReport(uint8_t *packet);
     void handleConnectionComplete(uint8_t *packet);
-    void handleConnectionUpdateComplete(uint8_t *packet);
     void handleDisconnection(uint8_t *packet);
     void handleGattClientPacket(uint8_t *packet);
 

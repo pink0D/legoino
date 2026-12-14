@@ -110,9 +110,16 @@ void task(void *ctx) {
 
         // connect flow. Search for BLE services and try to connect if the uuid of the hub is found
         if (myHub.isConnecting()) {
-            myHub.connectHub();
+
+            // request 7.5 .. 15 ms interval for minimum command latency (params are in BLE units = 1.25ms)
+            myHub.connectHub(6, 12);
             if (myHub.isConnected()) {
                 Serial.println("Connected to HUB");
+                delay(500); // wait while BLE interval gets updated
+                Serial.printf("Actual BLE connection parameters: MTU=%d bytes, interval=%d ms\n", 
+                                        myHub.getBleMTU(), 
+                                        (uint16_t)(((uint32_t)myHub.getBleConnectionInterval() * 5u) / 4u));
+
             } else {
                 Serial.println("Failed to connect to HUB");
             }
