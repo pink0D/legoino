@@ -11,6 +11,13 @@
 
 It is also possible to use the "old" Power Function IR Modules and control them via an IR LED connected to a PIN of your ESP32 device. With the Hub emulation function you can even control an "old" Power Function Light or Motor with the Powered Up app.
 
+# About this fork
+
+With this fork, you can control a Technic hub using a gamepad. Usually this can be done by flashing pybricks to the hub and using an XBox controller (which is the only gamepad with BLE support). To use other type of gamepads (like Dualshock/Dualsence), a kind of a bridge is required for receiveing inputs from the BT-Classic gamepad and sending commands to the hub over BLE. So the library to be used for hub control requires support for both stacks in a single build.
+
+This fork supports Bluepad32/BTstack so you can connect a gamepad to the ESP32, process inputs and send commands to a LEGO hub.
+
+To use this fork, download the latest [release](https://github.com/pink0D/legoino/releases) and extract the .zip file to *workspace/libraries* directory, or manually include the library (*Sketch -> Include library -> Add .ZIP library*). Instructions for [Bluepad32](https://github.com/ricardoquesada/bluepad32) installation are available [here](https://retro.moe/bluepad32/plat_arduino/).
 
 ## Arduino Hardware and dependent libraries
 
