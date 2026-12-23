@@ -19,6 +19,8 @@ This fork supports Bluepad32/BTstack so you can connect a gamepad to the ESP32, 
 
 To use this fork, download the latest [release](https://github.com/pink0D/legoino/releases) and extract the .zip file to *workspace/libraries* directory, or manually include the library (*Sketch -> Include library -> Add .ZIP library*). Instructions for [Bluepad32](https://github.com/ricardoquesada/bluepad32) installation are available [here](https://retro.moe/bluepad32/plat_arduino/).
 
+[**examples/Bluepad32**](https://github.com/pink0D/legoino/tree/master/examples/Bluepad32) contains a reference implementation for Technic hub control with a gamepad.
+
 ## Arduino Hardware and dependent libraries
 
 The library is implemented for **ESP32** boards and supports two BLE backends that are detected automatically at compile time from the libraries present in your sketch workspace:
